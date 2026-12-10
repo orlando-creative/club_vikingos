@@ -1,0 +1,391 @@
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role = 'admin'
+      and p.active
+  );
+$$;
+
+create or replace function public.is_barber_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role = 'barber'
+      and p.active
+  );
+$$;
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, full_name, phone, role)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', ''),
+    new.raw_user_meta_data->>'phone',
+    'client'
+  )
+  on conflict (id) do update
+  set full_name = excluded.full_name,
+      phone = excluded.phone;
+
+  insert into public.clients (profile_id, full_name, phone, email)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', ''),
+    new.raw_user_meta_data->>'phone',
+    new.email
+  )
+  on conflict (profile_id) do update
+  set full_name = excluded.full_name,
+      phone = excluded.phone,
+      email = excluded.email;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles
+for each row execute function public.set_updated_at();
+
+drop trigger if exists bookings_set_updated_at on public.bookings;
+create trigger bookings_set_updated_at before update on public.bookings
+for each row execute function public.set_updated_at();
+
+drop trigger if exists payments_set_updated_at on public.payments;
+create trigger payments_set_updated_at before update on public.payments
+for each row execute function public.set_updated_at();
+
+create or replace function public.get_available_slots(
+  p_service_id uuid,
+  p_barber_id uuid,
+  p_date date
+)
+returns table (starts_at timestamptz)
+language plpgsql
+stable
+as $$
+declare
+  v_duration integer;
+  v_open time;
+  v_close time;
+  v_interval integer;
+  v_cursor timestamptz;
+  v_end timestamptz;
+  v_weekday integer;
+begin
+  if p_date < (now() at time zone 'America/La_Paz')::date then
+    return;
+  end if;
+
+  select s.duration_minutes into v_duration
+  from public.services s
+  where s.id = p_service_id and s.active;
+
+  if v_duration is null then
+    return;
+  end if;
+
+  v_weekday := extract(dow from p_date)::integer;
+  select h.open_time, h.close_time, h.interval_minutes
+    into v_open, v_close, v_interval
+  from public.business_hours h
+  where h.weekday = v_weekday and h.active;
+
+  if v_open is null then
+    return;
+  end if;
+
+  v_cursor := timezone('America/La_Paz', p_date::timestamp + v_open);
+  v_end := timezone('America/La_Paz', p_date::timestamp + v_close);
+
+  while v_cursor + (v_duration || ' minutes')::interval <= v_end loop
+    if not exists (
+      select 1
+      from public.bookings b
+      where b.barber_id = p_barber_id
+        and b.status in ('confirmed', 'waiting', 'in_service')
+        and tstzrange(b.starts_at, b.ends_at, '[)')
+            && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+    )
+    and not exists (
+      select 1
+      from public.barber_blocks bl
+      where bl.barber_id = p_barber_id
+        and tstzrange(bl.starts_at, bl.ends_at, '[)')
+            && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+    )
+    and not exists (
+      select 1
+      from public.business_closures c
+      where tstzrange(c.starts_at, c.ends_at, '[)')
+          && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+    )
+    and v_cursor > now()
+    then
+      starts_at := v_cursor;
+      return next;
+    end if;
+    v_cursor := v_cursor + (v_interval || ' minutes')::interval;
+  end loop;
+end;
+$$;
+
+create or replace function public.create_booking(
+  p_service_id uuid,
+  p_barber_id uuid,
+  p_starts_at timestamptz,
+  p_full_name text,
+  p_phone text,
+  p_email text default null,
+  p_payment_method payment_method default 'cash',
+  p_notes text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_service public.services%rowtype;
+  v_barber public.barbers%rowtype;
+  v_ends_at timestamptz;
+  v_client_id uuid;
+  v_booking_id uuid;
+  v_code text;
+  v_lock_key bigint;
+  v_date date;
+  v_weekday integer;
+  v_open time;
+  v_close time;
+begin
+  if btrim(coalesce(p_full_name, '')) = '' then
+    raise exception 'El nombre completo es obligatorio';
+  end if;
+  if btrim(coalesce(p_phone, '')) = '' then
+    raise exception 'El teléfono es obligatorio';
+  end if;
+
+  if p_starts_at <= now() then
+    raise exception 'La fecha y hora deben ser futuras';
+  end if;
+
+  select * into v_service
+  from public.services
+  where id = p_service_id and active;
+  if v_service.id is null then
+    raise exception 'Servicio no disponible';
+  end if;
+
+  select * into v_barber
+  from public.barbers
+  where id = p_barber_id and active;
+  if v_barber.id is null then
+    raise exception 'Barbero no disponible';
+  end if;
+
+  v_ends_at := p_starts_at + (v_service.duration_minutes || ' minutes')::interval;
+  v_date := (p_starts_at at time zone 'America/La_Paz')::date;
+  v_weekday := extract(dow from v_date)::integer;
+
+  select h.open_time, h.close_time
+    into v_open, v_close
+  from public.business_hours h
+  where h.weekday = v_weekday and h.active;
+
+  if v_open is null
+     or (p_starts_at at time zone 'America/La_Paz')::time < v_open
+     or (v_ends_at at time zone 'America/La_Paz')::time > v_close then
+    raise exception 'La reserva está fuera del horario de atención';
+  end if;
+
+  v_lock_key := hashtext(p_barber_id::text)::bigint;
+  perform pg_advisory_xact_lock(v_lock_key);
+
+  if exists (
+    select 1
+    from public.bookings b
+    where b.barber_id = p_barber_id
+      and b.status in ('confirmed', 'waiting', 'in_service')
+      and tstzrange(b.starts_at, b.ends_at, '[)')
+          && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) then
+    raise exception 'El horario ya no está disponible';
+  end if;
+
+  if exists (
+    select 1 from public.barber_blocks bl
+    where bl.barber_id = p_barber_id
+      and tstzrange(bl.starts_at, bl.ends_at, '[)')
+          && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) or exists (
+    select 1 from public.business_closures c
+    where tstzrange(c.starts_at, c.ends_at, '[)')
+        && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) then
+    raise exception 'El horario está bloqueado';
+  end if;
+
+  if auth.uid() is not null then
+    select c.id into v_client_id
+    from public.clients c
+    where c.profile_id = auth.uid();
+  end if;
+
+  if v_client_id is null then
+    insert into public.clients (full_name, phone, email)
+    values (
+      btrim(p_full_name),
+      nullif(btrim(coalesce(p_phone, '')), ''),
+      nullif(lower(btrim(coalesce(p_email, ''))), '')
+    )
+    returning id into v_client_id;
+  else
+    update public.clients
+    set full_name = btrim(p_full_name),
+        phone = nullif(btrim(coalesce(p_phone, '')), ''),
+        email = nullif(lower(btrim(coalesce(p_email, ''))), '')
+    where id = v_client_id;
+  end if;
+
+  v_code := 'CV-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+
+  insert into public.bookings (
+    code, client_id, barber_id, starts_at, ends_at, status,
+    guest_name, guest_phone, guest_email, requested_payment_method, notes
+  )
+  values (
+    v_code, v_client_id, p_barber_id, p_starts_at, v_ends_at, 'confirmed',
+    btrim(p_full_name), nullif(btrim(coalesce(p_phone, '')), ''),
+    nullif(lower(btrim(coalesce(p_email, ''))), ''),
+    p_payment_method, nullif(btrim(coalesce(p_notes, '')), '')
+  )
+  returning id into v_booking_id;
+
+  insert into public.booking_items (
+    booking_id, service_id, unit_price, duration_minutes
+  )
+  values (
+    v_booking_id, v_service.id, v_service.price, v_service.duration_minutes
+  );
+
+  insert into public.payments (
+    booking_id, amount, method, status, created_by
+  )
+  values (
+    v_booking_id, v_service.price, p_payment_method, 'pending', auth.uid()
+  );
+
+  insert into public.activity_logs (actor_id, entity_type, entity_id, action, metadata)
+  values (
+    auth.uid(), 'booking', v_booking_id, 'created',
+    jsonb_build_object('code', v_code, 'guest', auth.uid() is null)
+  );
+
+  return jsonb_build_object(
+    'booking_id', v_booking_id,
+    'code', v_code,
+    'starts_at', p_starts_at,
+    'ends_at', v_ends_at,
+    'price', v_service.price
+  );
+end;
+$$;
+
+grant execute on function public.get_available_slots(uuid, uuid, date) to anon, authenticated;
+grant execute on function public.create_booking(uuid, uuid, timestamptz, text, text, text, payment_method, text)
+  to anon, authenticated;
+
+create or replace function public.lookup_guest_booking(
+  p_code text,
+  p_phone text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_booking public.bookings%rowtype;
+  v_service text;
+  v_barber text;
+  v_price numeric;
+begin
+  select b.* into v_booking
+  from public.bookings b
+  join public.clients c on c.id = b.client_id
+  where upper(b.code) = upper(btrim(p_code))
+    and btrim(coalesce(c.phone, b.guest_phone, '')) = btrim(p_phone)
+  limit 1;
+
+  if v_booking.id is null then
+    return '[]'::jsonb;
+  end if;
+
+  select s.name, bi.unit_price
+    into v_service, v_price
+  from public.booking_items bi
+  join public.services s on s.id = bi.service_id
+  where bi.booking_id = v_booking.id
+  order by bi.created_at
+  limit 1;
+
+  select br.full_name into v_barber
+  from public.barbers br
+  where br.id = v_booking.barber_id;
+
+  return jsonb_build_array(jsonb_build_object(
+    'code', v_booking.code,
+    'status', v_booking.status,
+    'starts_at', v_booking.starts_at,
+    'ends_at', v_booking.ends_at,
+    'client_name', coalesce(v_booking.guest_name, ''),
+    'barber_name', v_barber,
+    'service_name', v_service,
+    'price', v_price,
+    'payment_status', (
+      select pay.status
+      from public.payments pay
+      where pay.booking_id = v_booking.id
+      order by pay.created_at desc
+      limit 1
+    )
+  ));
+end;
+$$;
+
+grant execute on function public.lookup_guest_booking(text, text) to anon, authenticated;

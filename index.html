@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLUB VIKINGOS | Barbería premium</title>
+  <link rel="stylesheet" href="assets/css/global.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+  <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">CLUB <span>VIKINGOS</span></a>
+      <button class="mobile-menu" type="button" aria-label="Abrir menú" data-menu>
+        <i data-lucide="menu"></i>
+      </button>
+      <nav class="nav-links" data-nav>
+        <a href="#servicios">Servicios</a>
+        <a href="#galeria">Galería</a>
+        <a href="#barberos">Barberos</a>
+        <a href="#contacto">Contacto</a>
+        <a href="login.html">Iniciar sesión</a>
+        <a class="btn btn-primary" href="reservas.html">RESERVAR CITA</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-content">
+          <p class="hero-kicker">BARBERÍA · CLUB VIKINGOS</p>
+          <h1>El corte que<br><span>habla por ti.</span></h1>
+          <p>Reserva tu hora. Siéntate. Nosotros nos encargamos del resto.</p>
+          <a class="btn btn-primary" href="reservas.html">RESERVAR CITA <i data-lucide="arrow-right"></i></a>
+          <nav class="hero-socials" aria-label="Redes y ubicación">
+            <a class="hero-social" id="hero-whatsapp" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="message-circle"></i><span>WhatsApp</span></a>
+            <a class="hero-social" id="hero-instagram" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="instagram"></i><span>Instagram</span></a>
+            <a class="hero-social" id="hero-tiktok" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="music-2"></i><span>TikTok</span></a>
+            <a class="hero-social" href="#contacto"><i data-lucide="map-pin"></i><span>Ubicación</span></a>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="servicios">
+      <div class="container">
+        <div class="section-title"><span>SERVICIOS</span><h2>Nuestros servicios</h2></div>
+        <div class="service-grid" id="service-grid">
+          <div class="empty-state">Cargando servicios...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="barberos" style="background:white">
+      <div class="container">
+        <div class="section-title"><span>EQUIPO</span><h2>Barberos profesionales</h2></div>
+        <div class="barber-grid" id="barber-grid">
+          <div class="empty-state">Cargando equipo...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="galeria">
+      <div class="container">
+        <div class="section-title"><span>PORTAFOLIO</span><h2>Trabajos recientes</h2></div>
+        <div class="gallery-grid" id="gallery-grid">
+          <div class="empty-state">Cargando galería...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section location-section" id="contacto">
+      <div class="container">
+        <div class="section-title"><span>ENCUÉNTRANOS</span><h2>Nos vemos en el local.</h2></div>
+        <div class="location-layout">
+          <div class="location-copy">
+            <p class="location-label">CLUB VIKINGOS · BOLIVIA</p>
+            <h3 id="business-address">Estamos en Google Maps</h3>
+            <p>Elige tu horario online y llega unos minutos antes de tu cita.</p>
+            <p class="location-hours"><i data-lucide="clock-3"></i><span>Lun-Sáb · 09:00-20:00</span></p>
+            <a class="btn btn-primary" id="map-link" href="https://maps.app.goo.gl/kx6GCxyaitisQGof7" target="_blank" rel="noopener noreferrer">Abrir en Google Maps <i data-lucide="arrow-up-right"></i></a>
+            <div class="contact-socials" aria-label="Contacto del local">
+              <a id="contact-whatsapp" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="message-circle"></i><span>Escribir por WhatsApp</span></a>
+              <a id="contact-instagram" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="instagram"></i><span>Instagram</span></a>
+              <a id="contact-tiktok" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="music-2"></i><span>TikTok</span></a>
+            </div>
+          </div>
+          <div class="map-frame">
+            <iframe
+              id="business-map"
+              src="https://www.google.com/maps?q=-17.855833%2C-63.101495&amp;output=embed"
+              title="Ubicación de Club Vikingos en Google Maps"
+              loading="lazy"
+              referrerpolicy="no-referrer-when-downgrade"
+              allowfullscreen></iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div><div class="brand">CLUB <span style="color:var(--gold)">VIKINGOS</span></div><p>Barbería premium.</p></div>
+      <div><strong>Navegación</strong><p><a href="reservas.html">Reservar cita</a></p></div>
+      <div><strong>Cuenta</strong><p><a href="mis-reservas.html">Mis reservas</a></p></div>
+    </div>
+  </footer>
+
+  <script type="module">
+    import { supabase } from "./assets/js/supabase.js";
+    import { escapeHtml } from "./assets/js/html.js";
+    import { formatBs, requireSupabase, showToast } from "./assets/js/utils.js";
+
+    function trustedLink(value, hosts) {
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" && hosts.includes(url.hostname) ? url.href : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function whatsappLink(value) {
+      let digits = String(value || "").replace(/\D/g, "");
+      if (digits.length === 8) digits = `591${digits}`;
+      return digits ? `https://wa.me/${digits}` : "";
+    }
+
+    function setExternalLink(id, href) {
+      const link = document.querySelector(id);
+      if (!href) return;
+      link.href = href;
+      link.hidden = false;
+    }
+
+    document.querySelector("[data-menu]").addEventListener("click", () => {
+      document.querySelector("[data-nav]").classList.toggle("open");
+    });
+
+    if (requireSupabase() && supabase) {
+      const [services, barbers, settings] = await Promise.all([
+        supabase.from("services").select("id,name,description,image_url,price,duration_minutes").eq("active", true).order("name"),
+        supabase.from("barbers").select("id,full_name,photo_url,description,specialty").eq("active", true).order("full_name"),
+        supabase.from("business_settings").select("address,whatsapp,instagram_url,tiktok_url,map_url,map_embed_url").eq("id", 1).maybeSingle()
+      ]);
+
+      const serviceGrid = document.querySelector("#service-grid");
+      if (services.error) showToast(services.error.message, "error");
+      serviceGrid.innerHTML = services.data?.length ? services.data.map(service => `
+        <article class="card service-card">
+          ${service.image_url
+            ? `<img src="${escapeHtml(service.image_url)}" alt="${escapeHtml(service.name)}" width="640" height="420" loading="lazy" decoding="async">`
+            : '<div class="media-placeholder" aria-hidden="true">CLUB VIKINGOS</div>'}
+          <div class="service-card-body">
+            <h3>${escapeHtml(service.name)}</h3>
+            <p>${escapeHtml(service.description || "")}</p>
+            <p class="service-price">${formatBs(service.price)}</p>
+            <p>${service.duration_minutes} minutos</p>
+            <a class="btn btn-primary" href="reservas.html">Reservar</a>
+          </div>
+        </article>`).join("") : `<div class="empty-state"><p>${services.error ? "No se pudieron cargar los servicios." : "No hay servicios publicados."}</p></div>`;
+
+      const barberGrid = document.querySelector("#barber-grid");
+      if (barbers.error) showToast(barbers.error.message, "error");
+      barberGrid.innerHTML = barbers.data?.length ? barbers.data.map(barber => `
+        <article class="card barber-card">
+          ${barber.photo_url
+            ? `<img src="${escapeHtml(barber.photo_url)}" alt="${escapeHtml(barber.full_name)}" width="640" height="420" loading="lazy" decoding="async">`
+            : '<div class="media-placeholder" aria-hidden="true">VIKINGOS</div>'}
+          <div class="barber-card-body"><h3>${escapeHtml(barber.full_name)}</h3><p>${escapeHtml(barber.specialty || "")}</p><p>${escapeHtml(barber.description || "")}</p></div>
+        </article>`).join("") : `<div class="empty-state"><p>${barbers.error ? "No se pudieron cargar los barberos." : "No hay barberos publicados."}</p></div>`;
+
+      const galleryGrid = document.querySelector("#gallery-grid");
+      if (settings.error) showToast(settings.error.message, "error");
+      if (settings.data?.address) document.querySelector("#business-address").textContent = settings.data.address;
+      const whatsapp = whatsappLink(settings.data?.whatsapp);
+      const instagram = trustedLink(settings.data?.instagram_url, ["instagram.com", "www.instagram.com"]);
+      const tiktok = trustedLink(settings.data?.tiktok_url, ["tiktok.com", "www.tiktok.com"]);
+      const map = trustedLink(settings.data?.map_url, ["maps.app.goo.gl", "www.google.com", "maps.google.com"]);
+      const mapEmbed = trustedLink(settings.data?.map_embed_url, ["www.google.com", "maps.google.com"]);
+      setExternalLink("#hero-whatsapp", whatsapp);
+      setExternalLink("#contact-whatsapp", whatsapp);
+      setExternalLink("#hero-instagram", instagram);
+      setExternalLink("#contact-instagram", instagram);
+      setExternalLink("#hero-tiktok", tiktok);
+      setExternalLink("#contact-tiktok", tiktok);
+      if (map) document.querySelector("#map-link").href = map;
+      if (mapEmbed) document.querySelector("#business-map").src = mapEmbed;
+
+      const loadGallery = async () => {
+        const { data, error } = await supabase.from("gallery")
+          .select("title,image_url")
+          .eq("active", true)
+          .order("sort_order")
+          .limit(9);
+        if (error) {
+          showToast(error.message, "error");
+          galleryGrid.innerHTML = '<div class="empty-state"><p>No se pudo cargar la galería.</p></div>';
+          return;
+        }
+        galleryGrid.innerHTML = data?.length ? data.map(item => `
+          <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title || "Trabajo de barbería")}" width="640" height="420" loading="lazy" decoding="async">`
+        ).join("") : '<div class="empty-state"><p>No hay imágenes publicadas.</p></div>';
+      };
+
+      if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            observer.disconnect();
+            loadGallery();
+          }
+        }, { rootMargin: "240px" });
+        observer.observe(galleryGrid);
+      } else {
+        loadGallery();
+      }
+    }
+    if (window.lucide) window.lucide.createIcons();
+  </script>
+</body>
+</html>

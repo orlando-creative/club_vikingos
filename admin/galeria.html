@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galería | Administración</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a href="index.html">Resumen</a><a href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a><a href="servicios.html">Servicios</a>
+        <a class="active" href="galeria.html">Galería</a><a href="reservas.html">Reservas</a>
+        <a href="pagos.html">Pagos</a><a href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><h2>Galería de trabajos</h2></header>
+      <div class="dashboard-content">
+        <section class="card gallery-upload-panel">
+          <h3>Agregar fotografía</h3>
+          <form id="gallery-form">
+            <div class="field"><label for="gallery-title">Título opcional</label><input id="gallery-title" name="title" maxlength="120"></div>
+            <div class="field"><label for="gallery-file">Adjuntar foto</label><input id="gallery-file" name="image_file" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+            <p class="image-upload-hint">JPG, PNG o WebP. Se optimiza automáticamente y se guarda en Supabase Storage (máximo 5 MB).</p>
+            <img class="image-preview" id="gallery-preview" alt="Vista previa de la fotografía" hidden>
+            <button class="btn btn-primary" type="submit">Subir fotografía</button>
+          </form>
+        </section>
+        <div class="admin-gallery-grid" id="gallery-list"></div>
+      </div>
+    </main>
+  </div>
+  <script type="module">
+    import { supabase } from "../assets/js/supabase.js";
+    import { uploadImage, removeStoredImage } from "../assets/js/storage.js";
+    import { requireRole } from "../assets/js/auth.js";
+    import { escapeHtml } from "../assets/js/html.js";
+    import { showToast, setLoading } from "../assets/js/utils.js";
+
+    if (await requireRole(["admin"])) await load();
+
+    const form = document.querySelector("#gallery-form");
+    const fileInput = document.querySelector("#gallery-file");
+    const preview = document.querySelector("#gallery-preview");
+    let previewUrl = "";
+
+    fileInput.onchange = () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = fileInput.files[0] ? URL.createObjectURL(fileInput.files[0]) : "";
+      if (previewUrl) preview.src = previewUrl;
+      else preview.removeAttribute("src");
+      preview.hidden = !previewUrl;
+    };
+
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      let uploaded = null;
+      let saved = false;
+      setLoading(button, true, "Subiendo...");
+      try {
+        uploaded = await uploadImage(fileInput.files[0], "gallery");
+        const { error } = await supabase.from("gallery").insert({
+          title: document.querySelector("#gallery-title").value.trim() || null,
+          image_url: uploaded.url
+        });
+        if (error) throw error;
+        saved = true;
+        form.reset();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = "";
+        preview.removeAttribute("src");
+        preview.hidden = true;
+        showToast("Fotografía publicada");
+        await load();
+      } catch (error) {
+        showToast(error.message, "error");
+        if (uploaded && !saved) {
+          try { await removeStoredImage("gallery", uploaded.url); }
+          catch (cleanupError) { showToast(`No se pudo limpiar la foto subida: ${cleanupError.message}`, "error"); }
+        }
+      } finally {
+        setLoading(button, false);
+      }
+    };
+
+    async function load() {
+      const { data, error } = await supabase.from("gallery")
+        .select("id,title,image_url,active,sort_order")
+        .order("sort_order")
+        .order("created_at", { ascending: false });
+      if (error) return showToast(error.message, "error");
+      document.querySelector("#gallery-list").innerHTML = data?.length ? data.map(item => `
+        <article class="card admin-gallery-card">
+          <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title || "Trabajo de barbería")}" loading="lazy" decoding="async">
+          <div class="admin-gallery-card-body">
+            <strong>${escapeHtml(item.title || "Sin título")}</strong>
+            <span class="badge ${item.active ? "badge-success" : "badge-danger"}">${item.active ? "Visible" : "Oculta"}</span>
+            <div class="admin-gallery-actions">
+              <button class="btn" data-toggle="${item.id}" data-active="${item.active}">${item.active ? "Ocultar" : "Publicar"}</button>
+              <button class="btn btn-danger" data-delete="${item.id}">Eliminar</button>
+            </div>
+          </div>
+        </article>`).join("") : '<div class="card empty-state">Aún no hay fotografías en la galería.</div>';
+      document.querySelectorAll("[data-toggle]").forEach(button => {
+        button.onclick = () => toggleVisibility(button.dataset.toggle, button.dataset.active === "true");
+      });
+      document.querySelectorAll("[data-delete]").forEach(button => {
+        button.onclick = () => remove(button.dataset.delete);
+      });
+    }
+
+    async function toggleVisibility(id, active) {
+      const { error } = await supabase.from("gallery").update({ active: !active }).eq("id", id);
+      if (error) return showToast(error.message, "error");
+      await load();
+    }
+
+    async function remove(id) {
+      if (!confirm("¿Eliminar esta fotografía de la galería?")) return;
+      const { data, error: readError } = await supabase.from("gallery").select("image_url").eq("id", id).single();
+      if (readError) return showToast(readError.message, "error");
+      const { error } = await supabase.from("gallery").delete().eq("id", id);
+      if (error) return showToast(error.message, "error");
+      try { await removeStoredImage("gallery", data.image_url); }
+      catch (cleanupError) { showToast(`Registro eliminado; no se pudo borrar el archivo: ${cleanupError.message}`, "error"); }
+      showToast("Fotografía eliminada");
+      await load();
+    }
+  </script>
+</body>
+</html>

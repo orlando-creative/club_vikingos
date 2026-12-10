@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión | CLUB VIKINGOS</title>
+  <link rel="stylesheet" href="assets/css/global.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+</head>
+<body>
+  <main class="auth-page">
+    <form class="card auth-card" id="login-form">
+      <a class="brand" href="index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <h1>Iniciar sesión</h1>
+      <div class="field"><label for="email">Correo electrónico</label><input id="email" type="email" required></div>
+      <div class="field"><label for="password">Contraseña</label><input id="password" type="password" required></div>
+      <button class="btn btn-primary" type="submit" style="width:100%">Ingresar</button>
+      <p>¿No tienes cuenta? <a href="registro.html" style="color:var(--gold)">Crear cuenta</a></p>
+    </form>
+  </main>
+  <script type="module">
+    import { supabase } from "./assets/js/supabase.js";
+    import { showToast, setLoading, requireSupabase } from "./assets/js/utils.js";
+
+    document.querySelector("#login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!requireSupabase()) return;
+      const button = event.currentTarget.querySelector("button");
+      setLoading(button, true, "Ingresando...");
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: document.querySelector("#email").value,
+        password: document.querySelector("#password").value
+      });
+      setLoading(button, false);
+      if (error) {
+        showToast(error.message, "error");
+        return;
+      }
+      const { data: profile } = await supabase.from("profiles").select("role").eq("id", data.user.id).single();
+      window.location.href = profile?.role === "admin"
+        ? "admin/index.html"
+        : profile?.role === "barber"
+          ? "barbero/index.html"
+          : "mis-reservas.html";
+    });
+  </script>
+</body>
+</html>

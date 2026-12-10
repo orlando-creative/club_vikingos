@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mis reservas | CLUB VIKINGOS</title>
+  <link rel="stylesheet" href="assets/css/global.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+  <script type="module" src="assets/js/push-ui.js"></script>
+</head>
+<body>
+  <header class="site-header"><div class="container header-inner"><a class="brand" href="index.html">CLUB <span>VIKINGOS</span></a><nav class="nav-links"><a href="reservas.html">Nueva reserva</a><button class="btn btn-outline" id="logout-button" type="button" hidden>Cerrar sesión</button></nav></div></header>
+  <main class="section">
+    <div class="container">
+      <div class="section-title"><span>CUENTA</span><h2>Mis reservas</h2></div>
+      <div id="authenticated-view" hidden><div id="booking-list"></div></div>
+      <form class="card" id="guest-form" style="max-width:560px;padding:24px">
+        <h3>Consultar reserva como invitado</h3>
+        <div class="field"><label for="code">Código de reserva</label><input id="code" required></div>
+        <div class="field"><label for="phone">Teléfono usado en la reserva</label><input id="phone" type="tel" required></div>
+        <button class="btn btn-primary" type="submit">Consultar</button>
+      </form>
+      <div id="guest-results" style="margin-top:24px"></div>
+    </div>
+  </main>
+  <script type="module">
+    import { supabase } from "./assets/js/supabase.js";
+    import { logout, getSession } from "./assets/js/auth.js";
+    import { formatDate, formatTime, formatBs, showToast, requireSupabase } from "./assets/js/utils.js";
+
+    if (requireSupabase() && supabase) {
+      const session = await getSession();
+      if (session) {
+        document.querySelector("#authenticated-view").hidden = false;
+        document.querySelector("#guest-form").hidden = true;
+        document.querySelector("#logout-button").hidden = false;
+        const { data: client } = await supabase.from("clients").select("id").eq("profile_id", session.user.id).single();
+        if (client) {
+          const { data: bookings, error } = await supabase
+            .from("bookings")
+            .select("id,code,status,starts_at,ends_at,barbers(full_name)")
+            .eq("client_id", client.id)
+            .order("starts_at", { ascending: false });
+          if (error) showToast(error.message, "error");
+          document.querySelector("#booking-list").innerHTML = bookings?.length ? bookings.map(booking => `
+            <article class="card" style="padding:20px;margin-bottom:16px">
+              <strong>${booking.code}</strong>
+              <p>${formatDate(booking.starts_at)} · ${formatTime(booking.starts_at)}</p>
+              <p>Barbero: ${booking.barbers?.full_name || "-"}</p>
+              <p>Estado: ${booking.status}</p>
+            </article>`).join("") : '<div class="empty-state">No tienes reservas.</div>';
+        }
+      }
+    }
+
+    document.querySelector("#logout-button").addEventListener("click", logout);
+    document.querySelector("#guest-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!supabase) {
+        showToast("Supabase no está configurado", "error");
+        return;
+      }
+      const { data, error } = await supabase.rpc("lookup_guest_booking", {
+        p_code: document.querySelector("#code").value,
+        p_phone: document.querySelector("#phone").value
+      });
+      if (error) {
+        showToast(error.message, "error");
+        return;
+      }
+      document.querySelector("#guest-results").innerHTML = data?.length ? data.map(booking => `
+        <article class="card" style="padding:20px">
+          <strong>${booking.code}</strong>
+          <p>${booking.service_name} · ${booking.barber_name}</p>
+          <p>${formatDate(booking.starts_at)} · ${formatTime(booking.starts_at)}</p>
+          <p>Precio: ${formatBs(booking.price)}</p>
+          <p>Estado: ${booking.status}</p>
+          <p>Pago: ${booking.payment_status}</p>
+        </article>`).join("") : '<div class="empty-state">No se encontró una reserva con esos datos.</div>';
+    });
+  </script>
+</body>
+</html>

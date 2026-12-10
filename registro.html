@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crear cuenta | CLUB VIKINGOS</title>
+  <link rel="stylesheet" href="assets/css/global.css">
+  <link rel="stylesheet" href="assets/css/public.css">
+</head>
+<body>
+  <main class="auth-page">
+    <form class="card auth-card" id="register-form">
+      <a class="brand" href="index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <h1>Crear cuenta</h1>
+      <div class="field"><label for="full-name">Nombre completo</label><input id="full-name" required></div>
+      <div class="field"><label for="phone">Teléfono</label><input id="phone" type="tel" required></div>
+      <div class="field"><label for="email">Correo electrónico</label><input id="email" type="email" required></div>
+      <div class="field"><label for="password">Contraseña</label><input id="password" type="password" minlength="8" required></div>
+      <button class="btn btn-primary" type="submit" style="width:100%">Registrarme</button>
+      <p>¿Ya tienes cuenta? <a href="login.html" style="color:var(--gold)">Iniciar sesión</a></p>
+    </form>
+  </main>
+  <script type="module">
+    import { supabase } from "./assets/js/supabase.js";
+    import { showToast, setLoading, requireSupabase } from "./assets/js/utils.js";
+
+    document.querySelector("#register-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!requireSupabase()) return;
+      const button = event.currentTarget.querySelector("button");
+      setLoading(button, true, "Creando cuenta...");
+      const { data, error } = await supabase.auth.signUp({
+        email: document.querySelector("#email").value,
+        password: document.querySelector("#password").value,
+        options: {
+          data: {
+            full_name: document.querySelector("#full-name").value,
+            phone: document.querySelector("#phone").value
+          }
+        }
+      });
+      setLoading(button, false);
+      if (error) {
+        showToast(error.message, "error");
+      } else {
+        if (data.session) {
+          showToast("Cuenta creada correctamente");
+          window.location.href = "mis-reservas.html";
+        } else {
+          showToast("La cuenta fue creada. Activa el inicio de sesión sin confirmación en Supabase.", "error");
+        }
+      }
+    });
+  </script>
+</body>
+</html>

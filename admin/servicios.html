@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Servicios | Administración</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a href="index.html">Resumen</a><a href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a><a class="active" href="servicios.html">Servicios</a>
+        <a href="galeria.html">Galería</a><a href="reservas.html">Reservas</a>
+        <a href="pagos.html">Pagos</a><a href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+      </nav>
+    </aside>
+    <main class="dashboard-main">
+      <header class="topbar"><h2>Gestión de servicios</h2></header>
+      <div class="dashboard-content">
+        <div class="toolbar"><span></span><button class="btn btn-primary" id="new-service">Nuevo servicio</button></div>
+        <div id="service-table"></div>
+      </div>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <script type="module">
+    import { supabase } from "../assets/js/supabase.js";
+    import { uploadImage, removeStoredImage } from "../assets/js/storage.js";
+    import { requireRole } from "../assets/js/auth.js";
+    import { escapeHtml } from "../assets/js/html.js";
+    import { formatBs, showToast, setLoading } from "../assets/js/utils.js";
+
+    if (await requireRole(["admin"])) await load();
+
+    async function load() {
+      const { data, error } = await supabase.from("services").select("*").order("name");
+      if (error) return showToast(error.message, "error");
+      document.querySelector("#service-table").innerHTML = `
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Foto</th><th>Nombre</th><th>Precio</th><th>Duración</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <tbody>${data?.length ? data.map(service => `
+            <tr>
+              <td data-label="Foto">${service.image_url ? `<img class="admin-thumb" src="${escapeHtml(service.image_url)}" alt="" loading="lazy" decoding="async">` : "-"}</td>
+              <td data-label="Nombre">${escapeHtml(service.name)}</td>
+              <td data-label="Precio">${formatBs(service.price)}</td>
+              <td data-label="Duración">${service.duration_minutes} min</td>
+              <td data-label="Estado"><span class="badge ${service.active ? "badge-success" : "badge-danger"}">${service.active ? "Activo" : "Inactivo"}</span></td>
+              <td data-label="Acciones"><button class="btn" data-edit="${service.id}">Editar</button> <button class="btn btn-danger" data-delete="${service.id}">Eliminar</button></td>
+            </tr>`).join("") : '<tr><td colspan="6">No hay servicios.</td></tr>'}
+          </tbody>
+        </table></div>`;
+      document.querySelectorAll("[data-edit]").forEach(button => {
+        button.onclick = () => openModal(data.find(service => service.id === button.dataset.edit));
+      });
+      document.querySelectorAll("[data-delete]").forEach(button => {
+        button.onclick = () => remove(button.dataset.delete);
+      });
+    }
+
+    document.querySelector("#new-service").onclick = () => openModal(null);
+
+    function openModal(service) {
+      const currentImage = service?.image_url || "";
+      document.querySelector("#modal-root").innerHTML = `
+        <div class="modal-backdrop"><form class="modal" id="service-form">
+          <h2>${service ? "Editar" : "Nuevo"} servicio</h2>
+          <div class="field"><label>Nombre</label><input name="name" required value="${escapeHtml(service?.name || "")}"></div>
+          <div class="field"><label>Descripción</label><textarea name="description">${escapeHtml(service?.description || "")}</textarea></div>
+          <div class="field"><label>Precio (Bs.)</label><input name="price" type="number" min="0" step="0.01" required value="${service?.price ?? ""}"></div>
+          <div class="field"><label>Duración (minutos)</label><input name="duration" type="number" min="1" required value="${service?.duration_minutes ?? ""}"></div>
+          <div class="field"><label>Adjuntar foto</label><input name="image_file" type="file" accept="image/jpeg,image/png,image/webp"></div>
+          <p class="image-upload-hint">JPG, PNG o WebP. La imagen se optimiza automáticamente (máximo 5 MB).</p>
+          <img class="image-preview" id="image-preview" src="${escapeHtml(currentImage)}" alt="Vista previa del servicio" ${currentImage ? "" : "hidden"}>
+          ${currentImage ? '<div class="field image-remove-field"><label><input name="remove_image" type="checkbox"> Quitar foto actual</label></div>' : ""}
+          <div class="field"><label><input name="active" type="checkbox" ${service?.active !== false ? "checked" : ""}> Activo</label></div>
+          <div class="modal-actions"><button class="btn" type="button" id="cancel-modal">Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button></div>
+        </form></div>`;
+
+      const form = document.querySelector("#service-form");
+      const fileInput = form.elements.image_file;
+      const removeImageInput = form.elements.remove_image;
+      const preview = document.querySelector("#image-preview");
+      let previewUrl = "";
+      const close = () => {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        document.querySelector("#modal-root").innerHTML = "";
+      };
+      document.querySelector("#cancel-modal").onclick = close;
+      fileInput.onchange = () => {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = fileInput.files[0] ? URL.createObjectURL(fileInput.files[0]) : "";
+        if (fileInput.files[0] && removeImageInput) removeImageInput.checked = false;
+        const source = previewUrl || currentImage;
+        if (source) preview.src = source;
+        else preview.removeAttribute("src");
+        preview.hidden = !source;
+      };
+
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const submitButton = form.querySelector('[type="submit"]');
+        const fields = new FormData(form);
+        const file = fields.get("image_file");
+        const removeImage = fields.get("remove_image") === "on";
+        let uploaded = null;
+        let saved = false;
+        setLoading(submitButton, true, "Guardando foto...");
+        try {
+          if (file?.size) uploaded = await uploadImage(file, "services");
+          const imageUrl = uploaded?.url || (removeImage ? null : service?.image_url || null);
+          const payload = {
+            name: fields.get("name").trim(),
+            description: fields.get("description").trim() || null,
+            price: Number(fields.get("price")),
+            duration_minutes: Number(fields.get("duration")),
+            image_url: imageUrl,
+            active: fields.get("active") === "on"
+          };
+          const result = service
+            ? await supabase.from("services").update(payload).eq("id", service.id)
+            : await supabase.from("services").insert(payload);
+          if (result.error) throw result.error;
+          saved = true;
+        } catch (error) {
+          showToast(error.message, "error");
+          if (uploaded) {
+            try { await removeStoredImage("services", uploaded.url); }
+            catch (cleanupError) { showToast(`No se pudo limpiar la foto subida: ${cleanupError.message}`, "error"); }
+          }
+        } finally {
+          setLoading(submitButton, false);
+        }
+        if (!saved) return;
+
+        const nextImage = uploaded?.url || (removeImage ? null : service?.image_url || null);
+        if (service?.image_url && service.image_url !== nextImage) {
+          try { await removeStoredImage("services", service.image_url); }
+          catch (error) { showToast(`El servicio se guardó, pero no se pudo borrar la foto anterior: ${error.message}`, "error"); }
+        }
+        showToast("Servicio guardado");
+        close();
+        await load();
+      };
+    }
+
+    async function remove(id) {
+      if (!confirm("¿Eliminar este servicio?")) return;
+      const service = await supabase.from("services").select("image_url").eq("id", id).single();
+      if (service.error) return showToast(service.error.message, "error");
+      const { error } = await supabase.from("services").delete().eq("id", id);
+      if (error) return showToast(error.message, "error");
+      try { await removeStoredImage("services", service.data.image_url); }
+      catch (cleanupError) { showToast(`Servicio eliminado; no se pudo borrar su foto: ${cleanupError.message}`, "error"); }
+      showToast("Servicio eliminado");
+      await load();
+    }
+  </script>
+</body>
+</html>
