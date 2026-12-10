@@ -32,6 +32,7 @@
       <div class="booking-step active" data-step="1">
         <p class="booking-kicker">PASO 01 / 06</p>
         <h1>¿Qué hacemos hoy?</h1>
+        <p class="booking-step-intro">Elige tu servicio; verás su duración y precio antes de continuar.</p>
         <div class="option-grid" id="service-options" aria-live="polite"></div>
         <div class="booking-actions"><span></span><button class="btn btn-primary" data-next disabled>Elegir barbero</button></div>
       </div>
@@ -365,8 +366,11 @@
         <button class="option-card" type="button" data-service="${service.id}" aria-pressed="false">
           ${service.image_url
             ? `<img class="booking-option-image" src="${escapeHtml(service.image_url)}" alt="" width="640" height="360" loading="lazy" decoding="async">`
-            : '<span class="booking-option-placeholder">Servicio</span>'}
-          <span class="booking-option-copy"><strong>${escapeHtml(service.name)}</strong><span>${escapeHtml(service.description || "")}</span><span>${formatBs(service.price)} · ${service.duration_minutes} min</span></span>
+            : `<span class="booking-option-placeholder" aria-hidden="true">${escapeHtml(service.name.trim().charAt(0).toUpperCase())}</span>`}
+          <span class="booking-option-copy">
+            <strong>${escapeHtml(service.name)}</strong>
+            <span class="booking-option-meta"><span>${service.duration_minutes} min</span><strong>${formatBs(service.price)}</strong></span>
+          </span>
         </button>`).join("") : '<div class="empty-state">No hay servicios disponibles.</div>';
 
       document.querySelectorAll("[data-service]").forEach(button => button.addEventListener("click", () => {

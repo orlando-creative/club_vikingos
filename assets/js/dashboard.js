@@ -18,6 +18,8 @@ if (sidebar && main && topbar) {
     "calendario.html": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>'
   };
   const menuQuery = window.matchMedia("(max-width: 700px)");
+  const normalizePath = path =>
+    path.replace(/\/index(?:\.html)?$/i, "").replace(/\.html$/i, "").replace(/\/+$/, "") || "/";
   const toggle = document.createElement("button");
   const closeButton = document.createElement("button");
   const backdrop = document.createElement("button");
@@ -56,7 +58,8 @@ if (sidebar && main && topbar) {
   }
 
   nav?.querySelectorAll("a").forEach(link => {
-    const isCurrentPage = new URL(link.href, window.location.href).pathname === window.location.pathname;
+    const linkPath = new URL(link.href, window.location.href).pathname;
+    const isCurrentPage = normalizePath(linkPath) === normalizePath(window.location.pathname);
     const fileName = new URL(link.href, window.location.href).pathname.split("/").pop();
     link.classList.toggle("active", isCurrentPage);
     if (isCurrentPage) link.setAttribute("aria-current", "page");

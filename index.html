@@ -12,10 +12,10 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html">CLUB <span>VIKINGOS</span></a>
-      <button class="mobile-menu" type="button" aria-label="Abrir menú" data-menu>
+      <button class="mobile-menu" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="primary-nav" data-menu>
         <i data-lucide="menu"></i>
       </button>
-      <nav class="nav-links" data-nav>
+      <nav class="nav-links" id="primary-nav" data-nav>
         <a href="#servicios">Servicios</a>
         <a href="#galeria">Galería</a>
         <a href="#barberos">Barberos</a>
@@ -33,7 +33,14 @@
           <p class="hero-kicker">BARBERÍA · CLUB VIKINGOS</p>
           <h1>El corte que<br><span>habla por ti.</span></h1>
           <p>Reserva tu hora. Siéntate. Nosotros nos encargamos del resto.</p>
-          <a class="btn btn-primary" href="reservas.html">RESERVAR CITA <i data-lucide="arrow-right"></i></a>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="reservas.html">RESERVAR CITA <i data-lucide="arrow-right"></i></a>
+            <a class="btn btn-outline hero-secondary" href="#servicios">VER SERVICIOS <i data-lucide="arrow-down"></i></a>
+          </div>
+          <div class="hero-highlights" aria-label="Ventajas">
+            <span><i data-lucide="calendar-check"></i> Reserva online</span>
+            <span><i data-lucide="scissors"></i> Servicios a tu medida</span>
+          </div>
           <nav class="hero-socials" aria-label="Redes y ubicación">
             <a class="hero-social" id="hero-whatsapp" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="message-circle"></i><span>WhatsApp</span></a>
             <a class="hero-social" id="hero-instagram" href="#" target="_blank" rel="noopener noreferrer" hidden><i data-lucide="instagram"></i><span>Instagram</span></a>
@@ -136,8 +143,21 @@
       link.hidden = false;
     }
 
-    document.querySelector("[data-menu]").addEventListener("click", () => {
-      document.querySelector("[data-nav]").classList.toggle("open");
+    const menuButton = document.querySelector("[data-menu]");
+    const nav = document.querySelector("[data-nav]");
+    const setMenuOpen = open => {
+      nav.classList.toggle("open", open);
+      menuButton.setAttribute("aria-expanded", String(open));
+      menuButton.setAttribute("aria-label", open ? "Cerrar menú" : "Abrir menú");
+      menuButton.innerHTML = `<i data-lucide="${open ? "x" : "menu"}"></i>`;
+      if (window.lucide) window.lucide.createIcons();
+    };
+    menuButton.addEventListener("click", () => {
+      setMenuOpen(menuButton.getAttribute("aria-expanded") !== "true");
+    });
+    nav.querySelectorAll("a").forEach(link => link.addEventListener("click", () => setMenuOpen(false)));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") setMenuOpen(false);
     });
 
     if (requireSupabase() && supabase) {
