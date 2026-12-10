@@ -403,29 +403,39 @@ Añade **solo la clave pública** a `webPushPublicKey` en `assets/js/config.js`.
 
 ### 16.3 Desplegar las Edge Functions
 
-Inicia sesión con Supabase CLI y despliega desde la carpeta `club-vikingos`:
+El **project ref** no es el nombre visible del proyecto (`Barber_system`). Es el identificador de 20 letras minúsculas que aparece en la URL de Supabase. En este proyecto es `fhhesyxhoegeyyznyyud` (el mismo valor que aparece en `supabaseUrl` en `assets/js/config.js`).
+
+Desde la carpeta `club-vikingos`, inicia sesión y enlaza el proyecto una sola vez:
 
 ```powershell
 npx supabase login
-npx supabase functions deploy register-guest-push --project-ref TU_PROJECT_REF --no-verify-jwt
-npx supabase functions deploy push-dispatch --project-ref TU_PROJECT_REF --no-verify-jwt
+npx supabase link fhhesyxhoegeyyznyyud
+```
+
+Después despliega las funciones sin `--project-ref`; la CLI usará el proyecto enlazado:
+
+```powershell
+npx supabase functions deploy register-guest-push --no-verify-jwt
+npx supabase functions deploy push-dispatch --no-verify-jwt
 ```
 
 Ambas funciones validan sus propias solicitudes. `register-guest-push` requiere el token privado de la reserva; `push-dispatch` requiere el secreto del cron.
+
+Si quieres desplegar a una **rama** de Supabase en lugar del proyecto principal, primero enlaza el proyecto padre. Luego usa `--remote=nombre-de-la-rama` al desplegar. No uses `Barber_system` como `--project-ref` a menos que sea realmente el nombre de una rama existente.
 
 Guarda los valores en un archivo local `.env.push` (está excluido de Git) con este formato:
 
 ```dotenv
 VAPID_PUBLIC_KEY=CLAVE_PUBLICA
 VAPID_PRIVATE_KEY=CLAVE_PRIVADA
-VAPID_SUBJECT=mailto:CORREO_ADMINISTRADOR
+VAPID_SUBJECT=https://clubvikingos.vercel.app/
 PUSH_CRON_SECRET=SECRETO_ALEATORIO
 ```
 
 Carga los secretos y elimina el archivo local cuando termine:
 
 ```powershell
-npx supabase secrets set --project-ref TU_PROJECT_REF --env-file .env.push
+npx supabase secrets set --env-file .env.push
 Remove-Item .env.push
 ```
 
@@ -447,7 +457,7 @@ En Supabase **Vault**, crea estos secretos:
 
 | Nombre | Valor |
 |---|---|
-| `push_dispatch_url` | `https://TU_PROJECT_REF.supabase.co/functions/v1/push-dispatch` |
+| `push_dispatch_url` | `https://fhhesyxhoegeyyznyyud.supabase.co/functions/v1/push-dispatch` |
 | `push_cron_secret` | El mismo valor que `PUSH_CRON_SECRET` |
 
 Después ejecuta `database/push_cron.sql` en SQL Editor. Supabase Cron llamará a `push-dispatch` cada minuto para entregar avisos y recordatorios.
