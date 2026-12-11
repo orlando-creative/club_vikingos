@@ -132,6 +132,7 @@ declare
   v_open time;
   v_close time;
   v_interval integer;
+  v_item_count integer;
   v_cursor timestamptz;
   v_end timestamptz;
   v_weekday integer;
@@ -408,6 +409,422 @@ $$;
 
 revoke all on function public.admin_delete_booking(uuid) from public, anon;
 grant execute on function public.admin_delete_booking(uuid) to authenticated;
+
+create or replace function public.admin_update_booking_status(
+  p_booking_id uuid,
+  p_status booking_status
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_code text;
+  v_previous_status booking_status;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede actualizar reservas' using errcode = '42501';
+  end if;
+
+  if p_status not in ('in_service', 'completed') then
+    raise exception 'Estado de reserva no permitido';
+  end if;
+
+  select code, status into v_code, v_previous_status
+  from public.bookings
+  where id = p_booking_id
+  for update;
+
+  if not found then
+    raise exception 'No se encontró la reserva' using errcode = 'P0002';
+  end if;
+
+  if v_previous_status in ('cancelled', 'completed', 'no_show') then
+    raise exception 'No se puede cambiar el estado de una reserva finalizada';
+  end if;
+
+  if v_previous_status = p_status then
+    return true;
+  end if;
+
+  update public.bookings
+  set status = p_status
+  where id = p_booking_id;
+
+  insert into public.activity_logs (actor_id, entity_type, entity_id, action, metadata)
+  values (
+    auth.uid(),
+    'booking',
+    p_booking_id,
+    'status_updated',
+    jsonb_build_object('code', v_code, 'from', v_previous_status, 'to', p_status)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.admin_update_booking_status(uuid, booking_status) from public, anon;
+grant execute on function public.admin_update_booking_status(uuid, booking_status) to authenticated;
+
+create or replace function public.admin_get_reschedule_slots(
+  p_booking_id uuid,
+  p_barber_id uuid,
+  p_date date
+)
+returns table (starts_at timestamptz)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status booking_status;
+  v_duration integer;
+  v_item_count integer;
+  v_open time;
+  v_close time;
+  v_interval integer;
+  v_cursor timestamptz;
+  v_day_end timestamptz;
+  v_weekday integer;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede consultar horarios' using errcode = '42501';
+  end if;
+
+  select status into v_status
+  from public.bookings
+  where id = p_booking_id;
+
+  if not found then
+    raise exception 'No se encontró la reserva' using errcode = 'P0002';
+  end if;
+  if v_status not in ('confirmed', 'waiting') then
+    return;
+  end if;
+  if not exists (select 1 from public.barbers where id = p_barber_id and active) then
+    return;
+  end if;
+
+  select count(*), max(duration_minutes)
+  into v_item_count, v_duration
+  from public.booking_items
+  where booking_id = p_booking_id;
+
+  if v_item_count <> 1 then
+    raise exception 'La reserva debe tener un único servicio para reprogramarla';
+  end if;
+
+  v_weekday := extract(dow from p_date)::integer;
+  select open_time, close_time, interval_minutes
+  into v_open, v_close, v_interval
+  from public.business_hours
+  where weekday = v_weekday and active;
+
+  if v_open is null or p_date < (now() at time zone 'America/La_Paz')::date then
+    return;
+  end if;
+
+  v_cursor := timezone('America/La_Paz', p_date::timestamp + v_open);
+  v_day_end := timezone('America/La_Paz', p_date::timestamp + v_close);
+
+  while v_cursor + (v_duration || ' minutes')::interval <= v_day_end loop
+    if v_cursor > now()
+       and not exists (
+         select 1
+         from public.bookings b
+         where b.id <> p_booking_id
+           and b.barber_id = p_barber_id
+           and b.status in ('confirmed', 'waiting', 'in_service')
+           and tstzrange(b.starts_at, b.ends_at, '[)')
+               && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+       )
+       and not exists (
+         select 1 from public.barber_blocks barber_block
+         where barber_block.barber_id = p_barber_id
+           and tstzrange(barber_block.starts_at, barber_block.ends_at, '[)')
+               && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+       )
+       and not exists (
+         select 1 from public.business_closures business_closure
+         where tstzrange(business_closure.starts_at, business_closure.ends_at, '[)')
+             && tstzrange(v_cursor, v_cursor + (v_duration || ' minutes')::interval, '[)')
+       ) then
+      starts_at := v_cursor;
+      return next;
+    end if;
+    v_cursor := v_cursor + (v_interval || ' minutes')::interval;
+  end loop;
+end;
+$$;
+
+revoke all on function public.admin_get_reschedule_slots(uuid, uuid, date) from public, anon;
+grant execute on function public.admin_get_reschedule_slots(uuid, uuid, date) to authenticated;
+
+create or replace function public.admin_reschedule_booking(
+  p_booking_id uuid,
+  p_barber_id uuid,
+  p_starts_at timestamptz
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_code text;
+  v_status booking_status;
+  v_old_barber_id uuid;
+  v_old_starts_at timestamptz;
+  v_duration integer;
+  v_item_count integer;
+  v_ends_at timestamptz;
+  v_date date;
+  v_weekday integer;
+  v_open time;
+  v_close time;
+  v_interval integer;
+  v_local_starts time;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede reprogramar reservas' using errcode = '42501';
+  end if;
+
+  select code, status, barber_id, starts_at
+  into v_code, v_status, v_old_barber_id, v_old_starts_at
+  from public.bookings
+  where id = p_booking_id
+  for update;
+
+  if not found then
+    raise exception 'No se encontró la reserva' using errcode = 'P0002';
+  end if;
+
+  if v_status not in ('confirmed', 'waiting') then
+    raise exception 'Solo se pueden reprogramar reservas activas';
+  end if;
+
+  select count(*) into v_item_count
+  from public.booking_items
+  where booking_id = p_booking_id;
+
+  if v_item_count <> 1 then
+    raise exception 'La reserva debe tener un único servicio para reprogramarla';
+  end if;
+
+  select duration_minutes
+  into v_duration
+  from public.booking_items
+  where booking_id = p_booking_id;
+
+  if not exists (
+    select 1 from public.barbers
+    where id = p_barber_id and active
+  ) then
+    raise exception 'El barbero seleccionado no está disponible';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext(p_barber_id::text)::bigint);
+
+  v_date := (p_starts_at at time zone 'America/La_Paz')::date;
+  v_weekday := extract(dow from v_date)::integer;
+  select open_time, close_time, interval_minutes
+  into v_open, v_close, v_interval
+  from public.business_hours
+  where weekday = v_weekday and active;
+
+  v_ends_at := p_starts_at + (v_duration || ' minutes')::interval;
+  v_local_starts := (p_starts_at at time zone 'America/La_Paz')::time;
+
+  if p_starts_at <= now()
+     or v_open is null
+     or v_local_starts < v_open
+     or (v_ends_at at time zone 'America/La_Paz')::time > v_close
+     or mod(extract(epoch from (v_local_starts - v_open))::integer, v_interval * 60) <> 0 then
+    raise exception 'El horario seleccionado no está dentro del horario de atención';
+  end if;
+
+  if not exists (
+    select 1
+    from public.bookings b
+    where b.id <> p_booking_id
+      and b.barber_id = p_barber_id
+      and b.status in ('confirmed', 'waiting', 'in_service')
+      and tstzrange(b.starts_at, b.ends_at, '[)')
+          && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) and not exists (
+    select 1
+    from public.barber_blocks barber_block
+    where barber_block.barber_id = p_barber_id
+      and tstzrange(barber_block.starts_at, barber_block.ends_at, '[)')
+          && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) and not exists (
+    select 1
+    from public.business_closures business_closure
+    where tstzrange(business_closure.starts_at, business_closure.ends_at, '[)')
+        && tstzrange(p_starts_at, v_ends_at, '[)')
+  ) then
+    raise exception 'El horario seleccionado ya no está disponible';
+  end if;
+
+  update public.bookings
+  set barber_id = p_barber_id,
+      starts_at = p_starts_at,
+      ends_at = v_ends_at
+  where id = p_booking_id;
+
+  insert into public.activity_logs (actor_id, entity_type, entity_id, action, metadata)
+  values (
+    auth.uid(),
+    'booking',
+    p_booking_id,
+    'rescheduled',
+    jsonb_build_object(
+      'code', v_code,
+      'from_barber_id', v_old_barber_id,
+      'from_starts_at', v_old_starts_at,
+      'to_barber_id', p_barber_id,
+      'to_starts_at', p_starts_at
+    )
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.admin_reschedule_booking(uuid, uuid, timestamptz) from public, anon;
+grant execute on function public.admin_reschedule_booking(uuid, uuid, timestamptz) to authenticated;
+
+create or replace function public.admin_search_clients(
+  p_query text default null,
+  p_limit integer default 20,
+  p_offset integer default 0
+)
+returns table (
+  client_id uuid,
+  full_name text,
+  phone text,
+  email text,
+  active boolean,
+  total_count bigint
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_query text := btrim(coalesce(p_query, ''));
+  v_total bigint;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede consultar clientes' using errcode = '42501';
+  end if;
+
+  v_query := replace(replace(replace(v_query, E'\\', E'\\\\'), '%', E'\\%'), '_', E'\\_');
+
+  select count(*) into v_total
+  from public.clients c
+  where v_query = ''
+     or c.full_name ilike '%' || v_query || '%' escape E'\\'
+     or coalesce(c.phone, '') ilike '%' || v_query || '%' escape E'\\'
+     or coalesce(c.email, '') ilike '%' || v_query || '%' escape E'\\';
+
+  return query
+  select c.id, c.full_name, c.phone, c.email, c.active, v_total
+  from public.clients c
+  where v_query = ''
+     or c.full_name ilike '%' || v_query || '%' escape E'\\'
+     or coalesce(c.phone, '') ilike '%' || v_query || '%' escape E'\\'
+     or coalesce(c.email, '') ilike '%' || v_query || '%' escape E'\\'
+  order by c.full_name, c.id
+  limit greatest(1, least(coalesce(p_limit, 20), 100))
+  offset greatest(coalesce(p_offset, 0), 0);
+end;
+$$;
+
+revoke all on function public.admin_search_clients(text, integer, integer) from public, anon;
+grant execute on function public.admin_search_clients(text, integer, integer) to authenticated;
+
+create or replace function public.admin_dashboard_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_status_counts jsonb;
+  v_booking_count bigint;
+  v_client_count bigint;
+  v_barber_count bigint;
+  v_service_count bigint;
+  v_confirmed_income numeric;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede consultar el resumen' using errcode = '42501';
+  end if;
+
+  select coalesce(jsonb_object_agg(status, count), '{}'::jsonb), coalesce(sum(count), 0)
+  into v_status_counts, v_booking_count
+  from (
+    select status::text as status, count(*) as count
+    from public.bookings
+    group by status
+  ) booking_counts;
+
+  select count(*) into v_client_count from public.clients;
+  select count(*) into v_barber_count from public.barbers where active;
+  select count(*) into v_service_count from public.services where active;
+  select coalesce(sum(amount), 0)
+  into v_confirmed_income
+  from public.payments
+  where status = 'confirmed';
+
+  return jsonb_build_object(
+    'bookings', v_booking_count,
+    'booking_statuses', v_status_counts,
+    'clients', v_client_count,
+    'barbers', v_barber_count,
+    'services', v_service_count,
+    'confirmed_income', v_confirmed_income
+  );
+end;
+$$;
+
+revoke all on function public.admin_dashboard_summary() from public, anon;
+grant execute on function public.admin_dashboard_summary() to authenticated;
+
+create or replace function public.admin_payment_summary()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_summary jsonb;
+begin
+  if not public.is_admin() and not public.is_barber_staff() then
+    raise exception 'No tienes permiso para consultar pagos' using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'total_count', count(*),
+    'pending_count', count(*) filter (where status = 'pending'),
+    'pending_amount', coalesce(sum(amount) filter (where status = 'pending'), 0),
+    'confirmed_count', count(*) filter (where status = 'confirmed'),
+    'confirmed_amount', coalesce(sum(amount) filter (where status = 'confirmed'), 0),
+    'void_count', count(*) filter (where status = 'void'),
+    'void_amount', coalesce(sum(amount) filter (where status = 'void'), 0)
+  )
+  into v_summary
+  from public.payments;
+
+  return v_summary;
+end;
+$$;
+
+revoke all on function public.admin_payment_summary() from public, anon;
+grant execute on function public.admin_payment_summary() to authenticated;
 
 create or replace function public.lookup_guest_booking(
   p_code text,

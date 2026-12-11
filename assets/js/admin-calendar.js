@@ -1,7 +1,7 @@
 import { supabase } from "./supabase.js";
 import { requireRole, logout } from "./auth.js";
 import { escapeHtml } from "./html.js";
-import { showToast } from "./utils.js";
+import { formatBs, showToast } from "./utils.js";
 
 const rowHeight = 76;
 const timeZone = "America/La_Paz";
@@ -12,6 +12,11 @@ const hourAxis = document.querySelector("#calendar-hours");
 const laneContainer = document.querySelector("#calendar-lanes");
 let barbers = [];
 let selectedDate = dateKeyInLaPaz(new Date());
+let dayBookings = [];
+let selectedBookingId = null;
+let rescheduleRequest = 0;
+let openingHours = null;
+let scheduleError = null;
 
 function dateKeyInLaPaz(date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -106,6 +111,47 @@ function statusDetails(status) {
   return details[status] || ["Reserva", "confirmed"];
 }
 
+function getBookingDetails(booking) {
+  const items = booking.booking_items || [];
+  return {
+    service: items.map(item => item.services?.name).filter(Boolean).join(", ") || "Servicio",
+    amount: items.reduce((total, item) => total + Number(item.unit_price || 0), 0)
+  };
+}
+
+function clearSelection() {
+  selectedBookingId = null;
+  document.querySelector("#calendar-selection").hidden = true;
+  laneContainer.querySelectorAll(".calendar-event.selected").forEach(event => event.classList.remove("selected"));
+}
+
+function selectBooking(id) {
+  const booking = dayBookings.find(item => item.id === id);
+  if (!booking) return;
+
+  selectedBookingId = id;
+  const details = getBookingDetails(booking);
+  const customer = booking.clients?.full_name || booking.guest_name || "Invitado";
+  const barber = barbers.find(item => item.id === booking.barber_id)?.full_name || booking.barbers?.full_name || "Barbero";
+  const [statusLabel] = statusDetails(booking.status);
+  document.querySelector("#selected-booking-title").textContent = `Reserva ${booking.code}`;
+  document.querySelector("#selected-booking-summary").textContent =
+    `${customer} · ${barber} · ${formatDay(selectedDate, { day: "numeric", month: "long" })} · ${formatClock(booking.starts_at)}–${formatClock(booking.ends_at)} · ${statusLabel}`;
+  document.querySelector("#selected-booking-service").textContent = `Servicio: ${details.service}`;
+  document.querySelector("#selected-booking-amount").textContent = `Total: ${formatBs(details.amount)}`;
+  document.querySelector("#calendar-selection").hidden = false;
+  laneContainer.querySelectorAll(".calendar-event").forEach(event => {
+    event.classList.toggle("selected", event.dataset.bookingId === id);
+  });
+
+  const canReschedule = ["confirmed", "waiting"].includes(booking.status);
+  document.querySelector("#reschedule-booking").disabled = !canReschedule;
+  document.querySelector('[data-booking-status="in_service"]').disabled =
+    ["in_service", "completed", "cancelled", "no_show"].includes(booking.status);
+  document.querySelector('[data-booking-status="completed"]').disabled =
+    ["completed", "cancelled", "no_show"].includes(booking.status);
+}
+
 function renderTimeline(bookings, openingHours, scheduleError) {
   const validHours = openingHours?.open_time && openingHours?.close_time;
   if (scheduleError) showToast("No se pudieron cargar los horarios del local.", "error");
@@ -144,20 +190,21 @@ function renderTimeline(bookings, openingHours, scheduleError) {
       const top = Math.max(0, (start - startHour * 60) * rowHeight / 60);
       const height = Math.max(30, (end - start) * rowHeight / 60 - 4);
       const customer = booking.clients?.full_name || booking.guest_name || "Invitado";
-      const services = (booking.booking_items || [])
-        .map(item => item.services?.name)
-        .filter(Boolean)
-        .join(", ") || "Servicio";
+      const { service, amount } = getBookingDetails(booking);
       const [statusLabel, statusClass] = statusDetails(booking.status);
       const compact = end - start <= 45 ? " compact" : "";
-      const label = `${booking.code} · ${customer} · ${services} · ${statusLabel}`;
+      const label = `${booking.code} · ${customer} · ${service} · ${formatBs(amount)} · ${statusLabel}`;
 
-      return `<article class="calendar-event status-${statusClass}${compact}" style="--event-top:${top}px;--event-height:${height}px" title="${escapeHtml(label)}">
-        <span class="calendar-event-time">${formatClock(booking.starts_at)} – ${formatClock(booking.ends_at)}</span>
-        <strong>${escapeHtml(customer)}</strong>
-        <span class="calendar-event-service">${escapeHtml(services)}</span>
-        <span class="calendar-event-code">${escapeHtml(booking.code)}</span>
-        <button class="calendar-event-delete" type="button" data-delete-booking="${booking.id}" aria-label="Eliminar reserva ${escapeHtml(booking.code)}" title="Eliminar reserva">×</button>
+      return `<article class="calendar-event status-${statusClass}${compact}${selectedBookingId === booking.id ? " selected" : ""}" data-booking-id="${booking.id}" style="--event-top:${top}px;--event-height:${height}px">
+        <button class="calendar-event-select" type="button" data-select-booking="${booking.id}" aria-pressed="${selectedBookingId === booking.id}" aria-label="${escapeHtml(label)}">
+          <span class="calendar-event-time">${formatClock(booking.starts_at)}–${formatClock(booking.ends_at)}</span>
+          <strong>${escapeHtml(customer)}</strong>
+          <span class="calendar-event-details">
+            <span class="calendar-event-service">${escapeHtml(service)}</span>
+            <b class="calendar-event-amount">${escapeHtml(formatBs(amount))}</b>
+          </span>
+          <span class="calendar-event-code">${escapeHtml(booking.code)}</span>
+        </button>
       </article>`;
     }).join("");
 
@@ -167,9 +214,7 @@ function renderTimeline(bookings, openingHours, scheduleError) {
     </section>`;
   }).join("");
 
-  laneContainer.querySelectorAll("[data-delete-booking]").forEach(button => {
-    button.addEventListener("click", () => deleteBooking(button.dataset.deleteBooking));
-  });
+  if (selectedBookingId) selectBooking(selectedBookingId);
 }
 
 async function loadDay() {
@@ -181,10 +226,11 @@ async function loadDay() {
 
   const [bookingResult, scheduleResult] = await Promise.all([
     supabase.from("bookings")
-      .select("id,code,status,starts_at,ends_at,barber_id,guest_name,clients(full_name),barbers(full_name),booking_items(services(name))")
+      .select("id,code,status,starts_at,ends_at,barber_id,guest_name,clients(full_name),barbers(full_name),booking_items(unit_price,duration_minutes,service_id,services(name))", { count: "exact" })
       .gte("starts_at", start)
       .lt("starts_at", end)
-      .order("starts_at", { ascending: true }),
+      .order("starts_at", { ascending: true })
+      .limit(200),
     supabase.from("business_hours")
       .select("open_time,close_time")
       .eq("weekday", weekday)
@@ -192,44 +238,164 @@ async function loadDay() {
       .maybeSingle()
   ]);
 
+  openingHours = scheduleResult.data;
+  scheduleError = scheduleResult.error;
   if (bookingResult.error) {
     showToast(bookingResult.error.message, "error");
+    dayBookings = [];
+    clearSelection();
     laneContainer.innerHTML = '<p class="empty-state">No se pudo cargar la agenda.</p>';
     return;
   }
 
-  const bookings = bookingResult.data || [];
+  dayBookings = bookingResult.data || [];
   const scheduleNote = scheduleResult.error
     ? " · horario no disponible"
     : scheduleResult.data ? "" : " · sin atención programada";
+  const limitNote = bookingResult.count > dayBookings.length ? " · mostrando 200" : "";
   document.querySelector("#calendar-count").textContent =
-    `${bookings.length} ${bookings.length === 1 ? "reserva" : "reservas"}${scheduleNote}`;
-  renderTimeline(bookings, scheduleResult.data, scheduleResult.error);
+    `${bookingResult.count ?? dayBookings.length} ${(bookingResult.count ?? dayBookings.length) === 1 ? "reserva" : "reservas"}${scheduleNote}${limitNote}`;
+  renderTimeline(dayBookings, openingHours, scheduleError);
 }
 
 async function deleteBooking(id) {
-  const button = Array.from(laneContainer.querySelectorAll("[data-delete-booking]"))
-    .find(candidate => candidate.dataset.deleteBooking === id);
-  const code = button?.closest(".calendar-event")?.querySelector(".calendar-event-code")?.textContent || "";
-  if (!window.confirm(`¿Eliminar la reserva ${code}? También se borrarán los pagos y recordatorios asociados. Esta acción no se puede deshacer.`)) return;
+  const booking = dayBookings.find(item => item.id === id);
+  if (!booking) return;
+  if (!window.confirm(`¿Eliminar la reserva ${booking.code}? También se borrarán los pagos y recordatorios asociados. Esta acción no se puede deshacer.`)) return;
 
-  if (button) button.disabled = true;
   const { error } = await supabase.rpc("admin_delete_booking", { p_booking_id: id });
   if (error) {
-    if (button) button.disabled = false;
     showToast(error.message, "error");
     return;
   }
 
+  clearSelection();
   showToast("Reserva eliminada.");
   await loadDay();
+}
+
+async function updateBookingStatus(status) {
+  if (!selectedBookingId) return;
+  const { error } = await supabase.rpc("admin_update_booking_status", {
+    p_booking_id: selectedBookingId,
+    p_status: status
+  });
+  if (error) {
+    showToast(error.message, "error");
+    return;
+  }
+
+  clearSelection();
+  showToast(status === "completed" ? "Reserva concluida." : "Reserva marcada en servicio.");
+  await loadDay();
+}
+
+async function loadRescheduleSlots() {
+  const bookingId = selectedBookingId;
+  const date = document.querySelector("#reschedule-date").value;
+  const barberId = document.querySelector("#reschedule-barber").value;
+  const slotSelect = document.querySelector("#reschedule-slot");
+  const feedback = document.querySelector("#reschedule-feedback");
+  const saveButton = document.querySelector("#save-reschedule");
+  const requestId = ++rescheduleRequest;
+
+  slotSelect.disabled = true;
+  saveButton.disabled = true;
+  slotSelect.innerHTML = '<option value="">Cargando horarios…</option>';
+  feedback.textContent = "";
+  if (!bookingId || !date || !barberId) return;
+
+  const { data, error } = await supabase.rpc("admin_get_reschedule_slots", {
+    p_booking_id: bookingId,
+    p_barber_id: barberId,
+    p_date: date
+  });
+  if (requestId !== rescheduleRequest) return;
+
+  if (error) {
+    slotSelect.innerHTML = '<option value="">No se pudieron cargar</option>';
+    feedback.textContent = error.message;
+    showToast(error.message, "error");
+    return;
+  }
+
+  const slots = data || [];
+  slotSelect.innerHTML = slots.length
+    ? '<option value="">Selecciona un horario</option>' + slots.map(slot =>
+      `<option value="${escapeHtml(slot.starts_at)}">${escapeHtml(formatClock(slot.starts_at))}</option>`
+    ).join("")
+    : '<option value="">No hay horarios disponibles</option>';
+  slotSelect.disabled = !slots.length;
+  feedback.textContent = slots.length ? `${slots.length} horarios disponibles` : "Prueba otra fecha o barbero.";
+}
+
+async function saveReschedule(event) {
+  event.preventDefault();
+  if (!selectedBookingId) return;
+
+  const date = document.querySelector("#reschedule-date").value;
+  const barberId = document.querySelector("#reschedule-barber").value;
+  const startsAt = document.querySelector("#reschedule-slot").value;
+  if (!date || !barberId || !startsAt) return;
+
+  const saveButton = document.querySelector("#save-reschedule");
+  saveButton.disabled = true;
+  const { error } = await supabase.rpc("admin_reschedule_booking", {
+    p_booking_id: selectedBookingId,
+    p_barber_id: barberId,
+    p_starts_at: startsAt
+  });
+  if (error) {
+    saveButton.disabled = false;
+    showToast(error.message, "error");
+    await loadRescheduleSlots();
+    return;
+  }
+
+  document.querySelector("#reschedule-dialog").close();
+  selectedDate = date;
+  barberFilter.value = barberId;
+  clearSelection();
+  renderWeek();
+  showToast("Reserva reprogramada.");
+  await loadDay();
+}
+
+function openRescheduleDialog() {
+  const booking = dayBookings.find(item => item.id === selectedBookingId);
+  if (!booking) return;
+
+  const activeBarbers = barbers.filter(barber => barber.active);
+  if (!activeBarbers.length) {
+    showToast("No hay barberos activos para reprogramar.", "error");
+    return;
+  }
+
+  const dateField = document.querySelector("#reschedule-date");
+  const barberField = document.querySelector("#reschedule-barber");
+  const slotField = document.querySelector("#reschedule-slot");
+  dateField.min = dateKeyInLaPaz(new Date());
+  dateField.value = selectedDate;
+  barberField.innerHTML = activeBarbers.map(barber =>
+    `<option value="${barber.id}">${escapeHtml(barber.full_name)}</option>`
+  ).join("");
+  barberField.value = activeBarbers.some(barber => barber.id === booking.barber_id)
+    ? booking.barber_id
+    : activeBarbers[0]?.id || "";
+  document.querySelector("#reschedule-booking-summary").textContent =
+    `${booking.code} · ${getBookingDetails(booking).service}`;
+  slotField.value = "";
+  document.querySelector("#save-reschedule").disabled = true;
+  document.querySelector("#reschedule-feedback").textContent = "";
+  document.querySelector("#reschedule-dialog").showModal();
+  loadRescheduleSlots();
 }
 
 async function init() {
   if (!supabase || !(await requireRole(["admin"]))) return;
 
   document.querySelector("#logout").addEventListener("click", logout);
-  const { data, error } = await supabase.from("barbers").select("id,full_name").order("full_name");
+  const { data, error } = await supabase.from("barbers").select("id,full_name,active").order("full_name");
   if (error) {
     showToast(error.message, "error");
     laneContainer.innerHTML = '<p class="empty-state">No se pudieron cargar los barberos.</p>';
@@ -242,31 +408,67 @@ async function init() {
   renderWeek();
   await loadDay();
 
+  laneContainer.addEventListener("click", event => {
+    const button = event.target.closest("[data-select-booking]");
+    if (button) selectBooking(button.dataset.selectBooking);
+  });
+  document.querySelector("#close-selection").addEventListener("click", clearSelection);
+  document.querySelector("#reschedule-booking").addEventListener("click", openRescheduleDialog);
+  document.querySelector("#delete-booking").addEventListener("click", () => {
+    if (selectedBookingId) deleteBooking(selectedBookingId);
+  });
+  document.querySelectorAll("[data-booking-status]").forEach(button => {
+    button.addEventListener("click", () => updateBookingStatus(button.dataset.bookingStatus));
+  });
+
+  const rescheduleDialog = document.querySelector("#reschedule-dialog");
+  document.querySelector("#close-reschedule").addEventListener("click", () => rescheduleDialog.close());
+  document.querySelector("#cancel-reschedule").addEventListener("click", () => rescheduleDialog.close());
+  document.querySelector("#reschedule-form").addEventListener("submit", saveReschedule);
+  document.querySelector("#reschedule-date").addEventListener("change", loadRescheduleSlots);
+  document.querySelector("#reschedule-barber").addEventListener("change", loadRescheduleSlots);
+  document.querySelector("#reschedule-slot").addEventListener("change", event => {
+    document.querySelector("#save-reschedule").disabled = !event.currentTarget.value;
+  });
+
   document.querySelector("#previous-week").addEventListener("click", async () => {
+    clearSelection();
     selectedDate = addDays(selectedDate, -7);
     renderWeek();
     await loadDay();
   });
   document.querySelector("#next-week").addEventListener("click", async () => {
+    clearSelection();
     selectedDate = addDays(selectedDate, 7);
     renderWeek();
     await loadDay();
   });
   document.querySelector("#go-today").addEventListener("click", async () => {
+    clearSelection();
     selectedDate = dateKeyInLaPaz(new Date());
     renderWeek();
     await loadDay();
   });
   dateInput.addEventListener("change", async () => {
     if (!dateInput.value) return;
+    clearSelection();
     selectedDate = dateInput.value;
     renderWeek();
     await loadDay();
   });
-  barberFilter.addEventListener("change", loadDay);
+  barberFilter.addEventListener("change", () => {
+    clearSelection();
+    const visibleCount = barberFilter.value === "all"
+      ? dayBookings.length
+      : dayBookings.filter(booking => booking.barber_id === barberFilter.value).length;
+    document.querySelector("#calendar-count").textContent =
+      `${visibleCount} ${visibleCount === 1 ? "reserva" : "reservas"}`;
+    renderTimeline(dayBookings, openingHours, scheduleError);
+  });
   weekStrip.addEventListener("click", async event => {
     const button = event.target.closest("[data-calendar-day]");
     if (!button) return;
+    clearSelection();
     selectedDate = button.dataset.calendarDay;
     renderWeek();
     await loadDay();

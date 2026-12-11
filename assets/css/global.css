@@ -154,6 +154,25 @@ h1, h2, h3, h4 { line-height: 1.12; }
   padding: 32px 16px;
 }
 
+.pwa-install-button {
+  position: fixed;
+  z-index: 1100;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  color: var(--white);
+  background: var(--black);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.pwa-install-button[hidden] { display: none; }
+
 @media (max-width: 600px) {
   .container { width: min(100% - 28px, 1200px); }
   .btn { padding-inline: 15px; }

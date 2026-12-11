@@ -1,36 +1,77 @@
 <!doctype html>
-<html lang="es"><head><base href="/admin/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reportes | Administración</title><link rel="stylesheet" href="../assets/css/global.css"><link rel="stylesheet" href="../assets/css/dashboard.css"><script defer src="../assets/js/dashboard.js"></script><script type="module" src="../assets/js/push-ui.js"></script></head>
-<body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a><nav class="sidebar-nav"><a href="index.html">Resumen</a><a href="clientes.html">Clientes</a><a href="barberos.html">Barberos</a><a href="servicios.html">Servicios</a><a href="galeria.html">Galería</a><a href="reservas.html">Reservas</a><a href="pagos.html">Pagos</a><a class="active" href="reportes.html">Reportes</a><a href="configuracion.html">Configuración</a></nav></aside><main class="dashboard-main"><header class="topbar"><h2>Reportes</h2></header><div class="dashboard-content"><div class="toolbar"><input id="from" type="date" class="field"><input id="to" type="date" class="field"><button class="btn btn-primary" id="export-csv">Exportar Excel CSV</button><button class="btn" id="print-report">Exportar PDF</button></div><div id="report-table"></div></div></main></div>
-<script type="module">
-import{supabase}from "../assets/js/supabase.js";import{requireRole}from "../assets/js/auth.js";import{formatBs,formatDate,formatTime,showToast}from "../assets/js/utils.js";
-let rows=[];if(await requireRole(["admin"]))load();
-async function load() {
-  let query = supabase.from("payments")
-    .select("amount,method,status,paid_at,bookings(code,starts_at,barbers(full_name),clients(full_name))")
-    .order("paid_at", { ascending: false });
-  const from = document.querySelector("#from").value;
-  if (from) query = query.gte("paid_at", `${from}T00:00:00Z`);
-  const to = document.querySelector("#to").value;
-  if (to) query = query.lte("paid_at", `${to}T23:59:59Z`);
-  const { data, error } = await query;
-  if (error) return showToast(error.message, "error");
-  rows = data || [];
-  document.querySelector("#report-table").innerHTML = `
-    <div class="table-wrap"><table class="data-table">
-      <thead><tr><th>Fecha</th><th>Reserva</th><th>Cliente</th><th>Barbero</th><th>Método</th><th>Estado</th><th>Importe</th></tr></thead>
-      <tbody>${rows.length ? rows.map(payment => `
-        <tr>
-          <td data-label="Fecha">${payment.paid_at ? formatDate(payment.paid_at) : "-"}</td>
-          <td data-label="Reserva">${payment.bookings?.code || "-"}</td>
-          <td data-label="Cliente">${payment.bookings?.clients?.full_name || "Invitado"}</td>
-          <td data-label="Barbero">${payment.bookings?.barbers?.full_name || "-"}</td>
-          <td data-label="Método">${payment.method === "cash" ? "Efectivo" : "QR"}</td>
-          <td data-label="Estado">${payment.status}</td>
-          <td data-label="Importe">${formatBs(payment.amount)}</td>
-        </tr>`).join("") : '<tr><td colspan="7">No hay datos en el período.</td></tr>'}</tbody>
-    </table></div>`;
-}
-document.querySelector("#from").onchange=load;document.querySelector("#to").onchange=load;
-document.querySelector("#export-csv").onclick=()=>{const header=["Fecha","Reserva","Cliente","Barbero","Metodo","Estado","Importe"];const body=rows.map(p=>[p.paid_at||"",p.bookings?.code||"",p.bookings?.clients?.full_name||"Invitado",p.bookings?.barbers?.full_name||"",p.method,p.status,p.amount]);const csv=[header,...body].map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(",")).join("\n");const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="club-vikingos-reportes.csv";a.click();URL.revokeObjectURL(url);};
-document.querySelector("#print-report").onclick=()=>window.print();
-</script></body></html>
+<html lang="es">
+<head>
+  <base href="/admin/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/images/pwa-192.png">
+  <title>Reportes | Administración</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script defer src="/assets/js/pwa.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+  <script type="module" src="../assets/js/admin-reports.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a href="index.html">Resumen</a>
+        <a href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a>
+        <a href="servicios.html">Servicios</a>
+        <a href="galeria.html">Galería</a>
+        <a href="reservas.html">Reservas</a>
+        <a href="pagos.html">Pagos</a>
+        <a class="active" href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+        <button id="logout" type="button">Salir</button>
+      </nav>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="topbar">
+        <div>
+          <p class="dashboard-eyebrow">ANÁLISIS DEL NEGOCIO</p>
+          <h1>Reportes</h1>
+        </div>
+        <a class="btn btn-outline" href="pagos.html">Gestionar pagos</a>
+      </header>
+
+      <div class="dashboard-content">
+        <section class="admin-list-toolbar card" aria-label="Filtros de reportes">
+          <div>
+            <h2>Historial de pagos</h2>
+            <p>Filtra por fecha de pago o estado. La exportación incluye todos los resultados filtrados.</p>
+          </div>
+          <div class="admin-filter-controls">
+            <label for="from">Desde<input id="from" type="date"></label>
+            <label for="to">Hasta<input id="to" type="date"></label>
+            <label for="status">Estado
+              <select id="status">
+                <option value="all">Todos</option>
+                <option value="pending">Pendiente</option>
+                <option value="confirmed">Confirmado</option>
+                <option value="void">Anulado</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" id="export-csv" type="button">Exportar CSV</button>
+            <button class="btn btn-outline" id="print-report" type="button">Imprimir</button>
+          </div>
+        </section>
+
+        <div class="admin-list-meta">
+          <p id="report-count" aria-live="polite">Cargando reporte…</p>
+          <p id="report-page-label"></p>
+        </div>
+        <div id="report-table"></div>
+        <nav class="admin-pagination" id="report-pagination" aria-label="Páginas del reporte"></nav>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

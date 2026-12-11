@@ -215,18 +215,39 @@ create table if not exists public.activity_logs (
   created_at timestamptz not null default now()
 );
 
-alter table public.bookings
-  add constraint bookings_barber_no_overlap
-  exclude using gist (
-    barber_id with =,
-    tstzrange(starts_at, ends_at, '[)') with &&
-  )
-  where (status in ('confirmed', 'waiting', 'in_service'));
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'bookings_barber_no_overlap'
+      and conrelid = 'public.bookings'::regclass
+  ) then
+    alter table public.bookings
+      add constraint bookings_barber_no_overlap
+      exclude using gist (
+        barber_id with =,
+        tstzrange(starts_at, ends_at, '[)') with &&
+      )
+      where (status in ('confirmed', 'waiting', 'in_service'));
+  end if;
+end
+$$;
 
 create index if not exists bookings_starts_at_idx on public.bookings(starts_at);
 create index if not exists bookings_barber_status_idx on public.bookings(barber_id, status);
 create index if not exists bookings_client_idx on public.bookings(client_id);
+create index if not exists booking_items_booking_idx on public.booking_items(booking_id);
 create index if not exists payments_booking_idx on public.payments(booking_id);
+create index if not exists payments_created_at_idx on public.payments(created_at desc);
+create index if not exists payments_status_created_at_idx on public.payments(status, created_at desc);
+create index if not exists payments_paid_at_idx on public.payments(paid_at desc) where paid_at is not null;
+create index if not exists payments_status_paid_at_idx on public.payments(status, paid_at desc) where paid_at is not null;
 create index if not exists clients_phone_idx on public.clients(phone);
 create index if not exists clients_email_idx on public.clients(email);
+create index if not exists clients_name_idx on public.clients(full_name, id);
+create index if not exists barber_blocks_barber_range_idx
+  on public.barber_blocks using gist (barber_id, tstzrange(starts_at, ends_at, '[)'));
+create index if not exists business_closures_range_idx
+  on public.business_closures using gist (tstzrange(starts_at, ends_at, '[)'));
 

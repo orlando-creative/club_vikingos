@@ -4,10 +4,14 @@
   <base href="/admin/">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/images/pwa-192.png">
   <title>Calendario de reservas | CLUB VIKINGOS</title>
   <link rel="stylesheet" href="../assets/css/global.css">
   <link rel="stylesheet" href="../assets/css/dashboard.css">
   <script defer src="../assets/js/dashboard.js"></script>
+  <script defer src="/assets/js/pwa.js"></script>
   <script type="module" src="../assets/js/push-ui.js"></script>
   <script type="module" src="../assets/js/admin-calendar.js"></script>
 </head>
@@ -60,6 +64,23 @@
 
         <nav class="calendar-week-strip" id="calendar-week-strip" aria-label="Días de la semana"></nav>
 
+        <section class="calendar-selection card" id="calendar-selection" aria-labelledby="selected-booking-title" hidden>
+          <div class="calendar-selection-details">
+            <p class="dashboard-eyebrow">RESERVA SELECCIONADA</p>
+            <h2 id="selected-booking-title"></h2>
+            <p id="selected-booking-summary"></p>
+            <p class="calendar-selection-service" id="selected-booking-service"></p>
+            <strong class="calendar-selection-amount" id="selected-booking-amount"></strong>
+          </div>
+          <div class="calendar-selection-actions" aria-label="Acciones de reserva">
+            <button class="btn btn-outline" id="reschedule-booking" type="button">Reprogramar</button>
+            <button class="btn btn-dark" data-booking-status="in_service" type="button">En servicio</button>
+            <button class="btn btn-primary" data-booking-status="completed" type="button">Concluir</button>
+            <button class="btn btn-danger" id="delete-booking" type="button">Eliminar</button>
+            <button class="calendar-selection-close" id="close-selection" type="button" aria-label="Cerrar detalles">×</button>
+          </div>
+        </section>
+
         <section class="calendar-card card" aria-labelledby="calendar-day-title">
           <header class="calendar-card-header">
             <div>
@@ -80,5 +101,34 @@
       </div>
     </main>
   </div>
+
+  <dialog class="reschedule-dialog" id="reschedule-dialog" aria-labelledby="reschedule-title">
+    <form id="reschedule-form">
+      <header class="reschedule-dialog-header">
+        <div>
+          <p class="dashboard-eyebrow">CAMBIAR FECHA Y HORARIO</p>
+          <h2 id="reschedule-title">Reprogramar reserva</h2>
+        </div>
+        <button class="calendar-selection-close" id="close-reschedule" type="button" aria-label="Cerrar">×</button>
+      </header>
+      <p class="reschedule-booking-summary" id="reschedule-booking-summary"></p>
+      <label class="reschedule-field" for="reschedule-date">Nueva fecha
+        <input id="reschedule-date" type="date" required>
+      </label>
+      <label class="reschedule-field" for="reschedule-barber">Barbero
+        <select id="reschedule-barber" required></select>
+      </label>
+      <label class="reschedule-field" for="reschedule-slot">Horario disponible
+        <select id="reschedule-slot" required disabled>
+          <option value="">Elige una fecha y barbero</option>
+        </select>
+      </label>
+      <p class="reschedule-feedback" id="reschedule-feedback" role="status" aria-live="polite"></p>
+      <footer class="reschedule-dialog-actions">
+        <button class="btn btn-outline" id="cancel-reschedule" type="button">Cancelar</button>
+        <button class="btn btn-primary" id="save-reschedule" type="submit" disabled>Guardar cambios</button>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>

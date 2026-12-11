@@ -1,9 +1,67 @@
 <!doctype html>
-<html lang="es"><head><base href="/admin/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clientes | Administración</title><link rel="stylesheet" href="../assets/css/global.css"><link rel="stylesheet" href="../assets/css/dashboard.css"><script defer src="../assets/js/dashboard.js"></script><script type="module" src="../assets/js/push-ui.js"></script></head>
-<body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a><nav class="sidebar-nav"><a href="index.html">Resumen</a><a class="active" href="clientes.html">Clientes</a><a href="barberos.html">Barberos</a><a href="servicios.html">Servicios</a><a href="galeria.html">Galería</a><a href="reservas.html">Reservas</a><a href="pagos.html">Pagos</a><a href="reportes.html">Reportes</a><a href="configuracion.html">Configuración</a></nav></aside><main class="dashboard-main"><header class="topbar"><h2>Clientes</h2></header><div class="dashboard-content"><div class="toolbar"><input id="search" class="field" placeholder="Buscar por nombre, teléfono o correo"></div><div id="client-table"></div></div></main></div>
-<script type="module">
-import{supabase}from "../assets/js/supabase.js";import{requireRole}from "../assets/js/auth.js";import{showToast}from "../assets/js/utils.js";
-if(await requireRole(["admin"])){load();}
-async function load(){let q=supabase.from("clients").select("id,full_name,phone,email,active").order("full_name");const term=document.querySelector("#search").value.trim();if(term)q=q.or(`full_name.ilike.%${term}%,phone.ilike.%${term}%,email.ilike.%${term}%`);const{data,error}=await q;if(error)return showToast(error.message,"error");document.querySelector("#client-table").innerHTML=`<div class="table-wrap"><table class="data-table"><thead><tr><th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Estado</th></tr></thead><tbody>${data?.length?data.map(c=>`<tr><td data-label="Nombre">${c.full_name}</td><td data-label="Teléfono">${c.phone||"-"}</td><td data-label="Correo">${c.email||"-"}</td><td data-label="Estado"><button class="btn ${c.active?"":"btn-danger"}" data-active="${c.id}">${c.active?"Desactivar":"Activar"}</button></td></tr>`).join(""):'<tr><td colspan="4">No hay clientes.</td></tr>'}</tbody></table></div>`;document.querySelectorAll("[data-active]").forEach(b=>b.onclick=async()=>{const current=data.find(c=>c.id===b.dataset.active);const{error}=await supabase.from("clients").update({active:!current.active}).eq("id",current.id);if(error)showToast(error.message,"error");else load();});}
-document.querySelector("#search").oninput=load;
-</script></body></html>
+<html lang="es">
+<head>
+  <base href="/admin/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/images/pwa-192.png">
+  <title>Clientes | Administración</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script defer src="/assets/js/pwa.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+  <script type="module" src="../assets/js/admin-clients.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a href="index.html">Resumen</a>
+        <a class="active" href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a>
+        <a href="servicios.html">Servicios</a>
+        <a href="galeria.html">Galería</a>
+        <a href="reservas.html">Reservas</a>
+        <a href="pagos.html">Pagos</a>
+        <a href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+        <button id="logout" type="button">Salir</button>
+      </nav>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="topbar">
+        <div>
+          <p class="dashboard-eyebrow">RELACIÓN CON CLIENTES</p>
+          <h1>Clientes</h1>
+        </div>
+        <a class="btn btn-outline" href="reservas.html">Ir a reservas</a>
+      </header>
+
+      <div class="dashboard-content">
+        <section class="admin-list-toolbar card" aria-label="Buscar clientes">
+          <div>
+            <h2>Directorio de clientes</h2>
+            <p>Busca por nombre, teléfono o correo; administra quién puede reservar.</p>
+          </div>
+          <label class="admin-search">
+            <span class="sr-only">Buscar clientes</span>
+            <input id="search" type="search" maxlength="80" placeholder="Buscar nombre, teléfono o correo">
+          </label>
+        </section>
+
+        <div class="admin-list-meta">
+          <p id="client-count" aria-live="polite">Cargando clientes…</p>
+          <p id="client-page-label"></p>
+        </div>
+        <div id="client-table"></div>
+        <nav class="admin-pagination" id="client-pagination" aria-label="Páginas de clientes"></nav>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

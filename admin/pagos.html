@@ -1,43 +1,81 @@
 <!doctype html>
-<html lang="es"><head><base href="/admin/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pagos | Administración</title><link rel="stylesheet" href="../assets/css/global.css"><link rel="stylesheet" href="../assets/css/dashboard.css"><script defer src="../assets/js/dashboard.js"></script><script type="module" src="../assets/js/push-ui.js"></script></head>
-<body><div class="dashboard-shell"><aside class="sidebar"><a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a><nav class="sidebar-nav"><a href="index.html">Resumen</a><a href="clientes.html">Clientes</a><a href="barberos.html">Barberos</a><a href="servicios.html">Servicios</a><a href="galeria.html">Galería</a><a href="reservas.html">Reservas</a><a class="active" href="pagos.html">Pagos</a><a href="reportes.html">Reportes</a><a href="configuracion.html">Configuración</a></nav></aside><main class="dashboard-main"><header class="topbar"><h2>Gestión de pagos</h2></header><div class="dashboard-content"><div id="payment-table"></div></div></main></div>
-<script type="module">
-import{supabase}from "../assets/js/supabase.js";import{requireRole}from "../assets/js/auth.js";import{formatBs,formatDate,formatTime,showToast}from "../assets/js/utils.js";
-if(await requireRole(["admin","barber"])){load();}
-async function load() {
-  const { data, error } = await supabase.from("payments")
-    .select("id,amount,method,status,created_at,bookings(code,clients(full_name),barbers(full_name))")
-    .order("created_at", { ascending: false });
-  if (error) return showToast(error.message, "error");
-  document.querySelector("#payment-table").innerHTML = `
-    <div class="table-wrap"><table class="data-table">
-      <thead><tr><th>Reserva</th><th>Cliente</th><th>Barbero</th><th>Importe</th><th>Método</th><th>Estado</th></tr></thead>
-      <tbody>${data?.length ? data.map(payment => `
-        <tr>
-          <td data-label="Reserva">${payment.bookings?.code || "-"}</td>
-          <td data-label="Cliente">${payment.bookings?.clients?.full_name || "Invitado"}</td>
-          <td data-label="Barbero">${payment.bookings?.barbers?.full_name || "-"}</td>
-          <td data-label="Importe">${formatBs(payment.amount)}</td>
-          <td data-label="Método">${payment.method === "cash" ? "Efectivo" : "QR"}</td>
-          <td data-label="Estado">
-            <select data-payment="${payment.id}">
-              <option value="pending" ${payment.status === "pending" ? "selected" : ""}>Pendiente</option>
-              <option value="confirmed" ${payment.status === "confirmed" ? "selected" : ""}>Confirmado</option>
-              <option value="void" ${payment.status === "void" ? "selected" : ""}>Anulado</option>
-            </select>
-          </td>
-        </tr>`).join("") : '<tr><td colspan="6">No hay pagos registrados.</td></tr>'}</tbody>
-    </table></div>`;
-  document.querySelectorAll("[data-payment]").forEach(select => {
-    select.onchange = async () => {
-      const payload = {
-        status: select.value,
-        paid_at: select.value === "confirmed" ? new Date().toISOString() : null
-      };
-      const { error: updateError } = await supabase.from("payments").update(payload).eq("id", select.dataset.payment);
-      if (updateError) showToast(updateError.message, "error");
-      else showToast("Pago actualizado");
-    };
-  });
-}
-</script></body></html>
+<html lang="es">
+<head>
+  <base href="/admin/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/assets/images/pwa-192.png">
+  <title>Pagos | Administración</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script defer src="/assets/js/pwa.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+  <script type="module" src="../assets/js/admin-payments.js"></script>
+</head>
+<body>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a href="index.html">Resumen</a>
+        <a href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a>
+        <a href="servicios.html">Servicios</a>
+        <a href="galeria.html">Galería</a>
+        <a href="reservas.html">Reservas</a>
+        <a class="active" href="pagos.html">Pagos</a>
+        <a href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+        <button id="logout" type="button">Salir</button>
+      </nav>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="topbar">
+        <div>
+          <p class="dashboard-eyebrow">CONTROL DE CAJA</p>
+          <h1>Pagos</h1>
+        </div>
+        <a class="btn btn-outline" href="reportes.html">Abrir reportes</a>
+      </header>
+
+      <div class="dashboard-content">
+        <section class="payment-summary-grid" id="payment-summary" aria-label="Resumen de pagos">
+          <article class="card payment-summary-card"><span>Confirmados</span><strong>—</strong><small>Cargando…</small></article>
+          <article class="card payment-summary-card"><span>Pendientes</span><strong>—</strong><small>Cargando…</small></article>
+          <article class="card payment-summary-card"><span>Anulados</span><strong>—</strong><small>Cargando…</small></article>
+        </section>
+
+        <section class="admin-list-toolbar card" aria-label="Filtrar pagos">
+          <div>
+            <h2>Movimientos</h2>
+            <p>Actualiza el estado de cada pago; los cambios se guardan al seleccionarlos.</p>
+          </div>
+          <div class="admin-filter-controls">
+            <label for="status-filter">Estado
+              <select id="status-filter">
+                <option value="all">Todos</option>
+                <option value="pending">Pendientes</option>
+                <option value="confirmed">Confirmados</option>
+                <option value="void">Anulados</option>
+              </select>
+            </label>
+            <label for="from-date">Desde<input id="from-date" type="date"></label>
+            <label for="to-date">Hasta<input id="to-date" type="date"></label>
+          </div>
+        </section>
+
+        <div class="admin-list-meta">
+          <p id="payment-count" aria-live="polite">Cargando pagos…</p>
+          <p id="payment-page-label"></p>
+        </div>
+        <div id="payment-table"></div>
+        <nav class="admin-pagination" id="payment-pagination" aria-label="Páginas de pagos"></nav>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
