@@ -10,11 +10,13 @@ const barberFilter = document.querySelector("#barber-filter");
 const weekStrip = document.querySelector("#calendar-week-strip");
 const hourAxis = document.querySelector("#calendar-hours");
 const laneContainer = document.querySelector("#calendar-lanes");
+const laneScroll = document.querySelector("#calendar-lanes-scroll");
 let barbers = [];
 let selectedDate = dateKeyInLaPaz(new Date());
 let dayBookings = [];
 let selectedBookingId = null;
 let rescheduleRequest = 0;
+let selectionPositionFrame = 0;
 let openingHours = null;
 let scheduleError = null;
 
@@ -125,6 +127,41 @@ function clearSelection() {
   laneContainer.querySelectorAll(".calendar-event.selected").forEach(event => event.classList.remove("selected"));
 }
 
+function positionSelectionMenu() {
+  const menu = document.querySelector("#calendar-selection");
+  const anchor = laneContainer.querySelector(".calendar-event.selected");
+  if (!anchor || menu.hidden) return;
+
+  const anchorRect = anchor.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth;
+  const viewportHeight = window.visualViewport?.height || window.innerHeight;
+  const gap = 10;
+  const padding = 12;
+  const anchorCenter = anchorRect.left + anchorRect.width / 2;
+  const maxLeft = Math.max(padding, viewportWidth - menuRect.width - padding);
+  const left = Math.max(padding, Math.min(anchorCenter - menuRect.width / 2, maxLeft));
+  const roomAbove = anchorRect.top - gap;
+  const roomBelow = viewportHeight - anchorRect.bottom - gap;
+  const isAbove = roomAbove >= menuRect.height || roomAbove >= roomBelow;
+  const proposedTop = isAbove
+    ? anchorRect.top - menuRect.height - gap
+    : anchorRect.bottom + gap;
+  const maxTop = Math.max(padding, viewportHeight - menuRect.height - padding);
+  const top = Math.max(padding, Math.min(proposedTop, maxTop));
+
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+function scheduleSelectionMenuPosition() {
+  if (selectionPositionFrame) return;
+  selectionPositionFrame = requestAnimationFrame(() => {
+    selectionPositionFrame = 0;
+    positionSelectionMenu();
+  });
+}
+
 function selectBooking(id) {
   const booking = dayBookings.find(item => item.id === id);
   if (!booking) return;
@@ -143,6 +180,7 @@ function selectBooking(id) {
   laneContainer.querySelectorAll(".calendar-event").forEach(event => {
     event.classList.toggle("selected", event.dataset.bookingId === id);
   });
+  positionSelectionMenu();
 
   const canReschedule = ["confirmed", "waiting"].includes(booking.status);
   document.querySelector("#reschedule-booking").disabled = !canReschedule;
@@ -412,6 +450,9 @@ async function init() {
     const button = event.target.closest("[data-select-booking]");
     if (button) selectBooking(button.dataset.selectBooking);
   });
+  laneScroll.addEventListener("scroll", scheduleSelectionMenuPosition, { passive: true });
+  window.addEventListener("resize", scheduleSelectionMenuPosition);
+  window.addEventListener("scroll", scheduleSelectionMenuPosition, true);
   document.querySelector("#close-selection").addEventListener("click", clearSelection);
   document.querySelector("#reschedule-booking").addEventListener("click", openRescheduleDialog);
   document.querySelector("#delete-booking").addEventListener("click", () => {
