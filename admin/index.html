@@ -1,36 +1,205 @@
 <!doctype html>
 <html lang="es">
-<head><base href="/admin/"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administración | CLUB VIKINGOS</title><link rel="stylesheet" href="../assets/css/global.css"><link rel="stylesheet" href="../assets/css/dashboard.css"><script defer src="../assets/js/dashboard.js"></script><script type="module" src="../assets/js/push-ui.js"></script><script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script><script src="https://cdn.jsdelivr.net/npm/chart.js"></script></head>
+<head>
+  <base href="/admin/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administración | CLUB VIKINGOS</title>
+  <link rel="stylesheet" href="../assets/css/global.css">
+  <link rel="stylesheet" href="../assets/css/dashboard.css">
+  <script defer src="../assets/js/dashboard.js"></script>
+  <script type="module" src="../assets/js/push-ui.js"></script>
+  <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
 <body>
-<div class="dashboard-shell">
-<aside class="sidebar"><a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a><nav class="sidebar-nav"><a class="active" href="index.html"><i data-lucide="layout-dashboard"></i><span>Resumen</span></a><a href="clientes.html"><i data-lucide="users"></i><span>Clientes</span></a><a href="barberos.html"><i data-lucide="contact"></i><span>Barberos</span></a><a href="servicios.html"><i data-lucide="scissors"></i><span>Servicios</span></a><a href="galeria.html"><i data-lucide="images"></i><span>Galería</span></a><a href="reservas.html"><i data-lucide="calendar-check"></i><span>Reservas</span></a><a href="pagos.html"><i data-lucide="wallet"></i><span>Pagos</span></a><a href="reportes.html"><i data-lucide="chart-column"></i><span>Reportes</span></a><a href="configuracion.html"><i data-lucide="settings"></i><span>Configuración</span></a><button id="logout"><i data-lucide="log-out"></i><span>Salir</span></button></nav></aside>
-<main class="dashboard-main"><header class="topbar"><h2>Panel administrativo</h2><span id="today"></span></header><div class="dashboard-content"><div class="stats-grid" id="stats"></div><section class="card" style="margin-top:20px;padding:20px"><h3>Reservas por estado</h3><canvas id="booking-chart" height="120"></canvas></section></div></main></div>
-<script type="module">
- import { supabase } from "../assets/js/supabase.js";
- import { requireRole,logout } from "../assets/js/auth.js";
- import { formatBs,formatDate,showToast } from "../assets/js/utils.js";
- if(await requireRole(["admin"])){
-  document.querySelector("#today").textContent=formatDate(new Date());
-  const [bookings,payments,clients,barbers,services]=await Promise.all([
-   supabase.from("bookings").select("status,starts_at"),
-   supabase.from("payments").select("amount,status"),
-   supabase.from("clients").select("id", {count:"exact",head:true}),
-   supabase.from("barbers").select("id", {count:"exact",head:true}).eq("active",true),
-   supabase.from("services").select("id", {count:"exact",head:true}).eq("active",true)
-  ]);
-  const confirmedPayments=payments.data?.filter(p=>p.status==="confirmed")||[];
-  const month=new Date(); month.setDate(1); month.setHours(0,0,0,0);
-  document.querySelector("#stats").innerHTML=[
-   ["Ingresos confirmados",formatBs(confirmedPayments.reduce((sum,p)=>sum+Number(p.amount||0),0))],
-   ["Total reservas",bookings.data?.length||0],
-   ["Clientes registrados",clients.count||0],
-   ["Barberos activos",barbers.count||0]
-  ].map(([label,value])=>`<article class="card stat-card">${label}<strong>${value}</strong></article>`).join("");
-  const labels=["confirmed","waiting","in_service","completed","cancelled","no_show"];
-  const values=labels.map(s=>bookings.data?.filter(b=>b.status===s).length||0);
-  new Chart(document.querySelector("#booking-chart"),{type:"bar",data:{labels,datasets:[{label:"Reservas",data:values,backgroundColor:"#c5a45a"}]},options:{plugins:{legend:{display:false}}}});
- }else showToast("Acceso denegado","error");
- document.querySelector("#logout").addEventListener("click",logout);
- if(window.lucide)window.lucide.createIcons();
-</script>
-</body></html>
+  <div class="dashboard-shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">CLUB <span style="color:var(--gold)">VIKINGOS</span></a>
+      <nav class="sidebar-nav">
+        <a class="active" href="index.html">Resumen</a>
+        <a href="clientes.html">Clientes</a>
+        <a href="barberos.html">Barberos</a>
+        <a href="servicios.html">Servicios</a>
+        <a href="galeria.html">Galería</a>
+        <a href="reservas.html">Reservas</a>
+        <a href="pagos.html">Pagos</a>
+        <a href="reportes.html">Reportes</a>
+        <a href="configuracion.html">Configuración</a>
+        <button id="logout" type="button">Salir</button>
+      </nav>
+    </aside>
+
+    <main class="dashboard-main">
+      <header class="topbar">
+        <div>
+          <p class="dashboard-eyebrow">CLUB VIKINGOS · ADMINISTRACIÓN</p>
+          <h1>Panel administrativo</h1>
+        </div>
+        <a class="btn btn-primary" href="reservas.html">Abrir agenda</a>
+      </header>
+
+      <div class="dashboard-content">
+        <p class="dashboard-welcome" id="today"></p>
+        <section class="stats-grid" id="stats" aria-label="Resumen del negocio"></section>
+
+        <section class="dashboard-quick-actions" aria-label="Accesos rápidos">
+          <a class="dashboard-quick-action" href="reservas.html"><span class="quick-action-icon" aria-hidden="true">▦</span><span><strong>Agenda</strong><small>Revisar y gestionar citas</small></span><b aria-hidden="true">→</b></a>
+          <a class="dashboard-quick-action" href="../reservas.html"><span class="quick-action-icon" aria-hidden="true">＋</span><span><strong>Nueva reserva</strong><small>Registrar una cita</small></span><b aria-hidden="true">→</b></a>
+          <a class="dashboard-quick-action" href="clientes.html"><span class="quick-action-icon" aria-hidden="true">◎</span><span><strong>Clientes</strong><small>Consultar clientes</small></span><b aria-hidden="true">→</b></a>
+          <a class="dashboard-quick-action" href="servicios.html"><span class="quick-action-icon" aria-hidden="true">✂</span><span><strong>Servicios</strong><small>Actualizar catálogo</small></span><b aria-hidden="true">→</b></a>
+        </section>
+
+        <div class="dashboard-overview-grid">
+          <section class="card dashboard-agenda" aria-labelledby="today-bookings-title">
+            <header class="dashboard-section-heading">
+              <div>
+                <p class="dashboard-eyebrow">LO QUE SIGUE</p>
+                <h2 id="today-bookings-title">Reservas de hoy</h2>
+              </div>
+              <a href="reservas.html">Ver calendario <span aria-hidden="true">→</span></a>
+            </header>
+            <div class="dashboard-agenda-list" id="today-bookings" aria-live="polite">
+              <p class="dashboard-empty-state">Cargando agenda…</p>
+            </div>
+          </section>
+
+          <section class="card dashboard-chart">
+            <div class="dashboard-section-heading">
+              <div>
+                <p class="dashboard-eyebrow">ESTADO DE LAS CITAS</p>
+                <h2>Reservas por estado</h2>
+              </div>
+            </div>
+            <canvas id="booking-chart" height="180" aria-label="Gráfico de reservas por estado"></canvas>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { supabase } from "../assets/js/supabase.js";
+    import { requireRole, logout } from "../assets/js/auth.js";
+    import { formatBs, showToast, escapeHtml } from "../assets/js/utils.js";
+
+    function getDateKey(date) {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/La_Paz",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(date);
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      return `${values.year}-${values.month}-${values.day}`;
+    }
+
+    function getStatus(status) {
+      const labels = {
+        confirmed: "Confirmada",
+        waiting: "En espera",
+        in_service: "En servicio",
+        completed: "Completada",
+        cancelled: "Cancelada",
+        no_show: "No asistió"
+      };
+      return labels[status] || "Reserva";
+    }
+
+    function formatLocalTime(value) {
+      return new Intl.DateTimeFormat("es-BO", {
+        timeZone: "America/La_Paz",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23"
+      }).format(new Date(value));
+    }
+
+    async function init() {
+      if (!supabase || !(await requireRole(["admin"]))) return;
+      document.querySelector("#logout").addEventListener("click", logout);
+
+      const today = getDateKey(new Date());
+      const [year, month, day] = today.split("-").map(Number);
+      const tomorrowDate = new Date(Date.UTC(year, month - 1, day + 1, 12));
+      const tomorrow = `${tomorrowDate.getUTCFullYear()}-${String(tomorrowDate.getUTCMonth() + 1).padStart(2, "0")}-${String(tomorrowDate.getUTCDate()).padStart(2, "0")}`;
+      const start = new Date(`${today}T00:00:00-04:00`).toISOString();
+      const end = new Date(`${tomorrow}T00:00:00-04:00`).toISOString();
+      document.querySelector("#today").textContent = new Intl.DateTimeFormat("es-BO", {
+        timeZone: "America/La_Paz",
+        dateStyle: "full"
+      }).format(new Date());
+
+      const [bookings, payments, clients, barbers, services, todayBookings] = await Promise.all([
+        supabase.from("bookings").select("status,starts_at"),
+        supabase.from("payments").select("amount,status"),
+        supabase.from("clients").select("id", { count: "exact", head: true }),
+        supabase.from("barbers").select("id", { count: "exact", head: true }).eq("active", true),
+        supabase.from("services").select("id", { count: "exact", head: true }).eq("active", true),
+        supabase.from("bookings")
+          .select("id,code,status,starts_at,ends_at,guest_name,clients(full_name),barbers(full_name)", { count: "exact" })
+          .gte("starts_at", start)
+          .lt("starts_at", end)
+          .order("starts_at")
+          .limit(6)
+      ]);
+
+      for (const result of [bookings, payments, clients, barbers, services, todayBookings]) {
+        if (result.error) showToast(result.error.message, "error");
+      }
+
+      const confirmedPayments = payments.data?.filter(payment => payment.status === "confirmed") || [];
+      document.querySelector("#stats").innerHTML = [
+        ["Ingresos confirmados", payments.error ? "—" : formatBs(confirmedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0))],
+        ["Total de reservas", bookings.error ? "—" : bookings.data.length],
+        ["Clientes registrados", clients.count ?? "—"],
+        ["Barberos activos", barbers.count ?? "—"]
+      ].map(([label, value]) => `<article class="card stat-card">${label}<strong>${value}</strong></article>`).join("");
+
+      const labels = ["confirmed", "waiting", "in_service", "completed", "cancelled", "no_show"];
+      const values = labels.map(status => bookings.data?.filter(booking => booking.status === status).length || 0);
+      const chartCanvas = document.querySelector("#booking-chart");
+      if (bookings.error) {
+        const chartError = document.createElement("p");
+        chartError.className = "dashboard-empty-state";
+        chartError.textContent = "No se pudieron cargar las reservas para el gráfico.";
+        chartCanvas.replaceWith(chartError);
+      } else if (window.Chart) {
+        new Chart(chartCanvas, {
+          type: "bar",
+          data: {
+            labels: ["Confirmadas", "En espera", "En servicio", "Completadas", "Canceladas", "No asistió"],
+            datasets: [{ label: "Reservas", data: values, backgroundColor: "#c5a45a", borderRadius: 5, maxBarThickness: 42 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+          }
+        });
+      } else {
+        showToast("No se pudo cargar el gráfico de reservas.", "error");
+      }
+
+      const list = document.querySelector("#today-bookings");
+      const entries = todayBookings.data || [];
+      list.innerHTML = entries.length ? entries.map(booking => {
+        const customer = booking.clients?.full_name || booking.guest_name || "Invitado";
+        const barber = booking.barbers?.full_name || "Barbero";
+        return `<a class="dashboard-booking-row" href="reservas.html">
+          <span class="dashboard-booking-time">${formatLocalTime(booking.starts_at)}</span>
+          <span class="dashboard-booking-copy"><strong>${escapeHtml(customer)}</strong><small>${escapeHtml(barber)} · ${escapeHtml(booking.code)}</small></span>
+          <span class="dashboard-status">${escapeHtml(getStatus(booking.status))}</span>
+        </a>`;
+      }).join("") : `<p class="dashboard-empty-state">${todayBookings.error ? "No se pudieron cargar las reservas." : "No hay reservas para hoy."}</p>`;
+      if (todayBookings.count > entries.length) {
+        list.insertAdjacentHTML("beforeend", `<p class="dashboard-more-bookings">Y ${todayBookings.count - entries.length} más en la agenda de hoy.</p>`);
+      }
+    }
+
+    init();
+    if (window.lucide) window.lucide.createIcons();
+  </script>
+</body>
+</html>

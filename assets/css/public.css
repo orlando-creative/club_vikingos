@@ -174,6 +174,8 @@
 .booking-option-copy > strong { color: var(--black); font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; font-weight: 500; line-height: 1.2; }
 .booking-option-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #65615b; font-size: 0.77rem; }
 .booking-option-meta strong { color: #725b25; font-size: 0.85rem; white-space: nowrap; }
+.booking-step[data-step="2"] .booking-option-image,
+.booking-step[data-step="2"] .booking-option-placeholder { height: 118px; }
 .booking-step[data-step="5"] .option-card { padding: 18px; }
 .slot-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .slot-button { min-height: 48px; border: 1px solid #d5d1c8; border-radius: 5px; background: var(--white); cursor: pointer; transition: background 150ms ease, border-color 150ms ease; }
@@ -277,10 +279,16 @@
   .booking-context { gap: 6px; margin: -5px 0 16px; }
   .booking-context span { padding: 5px 8px; font-size: 0.7rem; }
   .booking-barber-switch { margin: -8px 0 12px; }
-  .available-barber-options { grid-template-columns: 1fr; }
+  .available-barber-options { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
   .available-barber-option { min-height: 40px; }
   .option-grid { grid-template-columns: 1fr; }
   .booking-step[data-step="1"] .option-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .booking-step[data-step="2"] .option-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .booking-step[data-step="2"] .booking-option-image,
+  .booking-step[data-step="2"] .booking-option-placeholder { height: auto; aspect-ratio: 1.35; }
+  .booking-step[data-step="2"] .booking-option-copy { gap: 6px; padding: 9px; }
+  .booking-step[data-step="2"] .booking-option-copy > strong { font-family: inherit; font-size: 0.78rem; font-weight: 750; }
+  .booking-step[data-step="2"] .booking-option-copy > span:not(.booking-option-meta) { overflow: hidden; color: #65615b; font-size: 0.68rem; text-overflow: ellipsis; white-space: nowrap; }
   .booking-step[data-step="1"] .booking-option-image,
   .booking-step[data-step="1"] .booking-option-placeholder { height: auto; aspect-ratio: 1.55; }
   .booking-step[data-step="1"] .booking-option-copy { gap: 8px; padding: 10px; }
@@ -319,4 +327,67 @@
   .service-card, .barber-card, .option-card { transition: none; }
   .service-card:hover, .barber-card:hover, .option-card:hover { transform: none; }
   .booking-step.active { animation: none; }
+}
+
+.barber-carousel { position: relative; }
+
+.barber-grid.barber-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 44px) / 3);
+  grid-template-columns: none;
+  gap: 22px;
+  overflow-x: auto;
+  padding: 4px 3px 14px;
+  scroll-behavior: smooth;
+  scroll-padding-inline: 3px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.barber-grid.barber-track::-webkit-scrollbar { display: none; }
+.barber-track .barber-card { min-width: 0; scroll-snap-align: start; background: #171715; color: #fff; }
+.barber-track .barber-card-image { overflow: hidden; aspect-ratio: 4 / 4.7; background: #25231f; }
+.barber-track .barber-card-image img,
+.barber-track .barber-card-image .media-placeholder { width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; }
+.barber-track .barber-card-image img { transition: transform 450ms ease; }
+.barber-track .barber-card:hover .barber-card-image img { transform: scale(1.035); }
+.barber-track .barber-card-body { display: flex; flex-direction: column; min-height: 190px; padding: 20px; }
+.barber-card-kicker { margin-bottom: 8px; color: var(--gold); font-size: 0.62rem; font-weight: 850; letter-spacing: 0.14em; text-transform: uppercase; }
+.barber-track .barber-card h3 { margin-bottom: 8px; color: #fff; font-size: 1.35rem; }
+.barber-track .barber-card-body p { flex: 1; margin: 0 0 17px; color: #bdbab3; font-size: 0.82rem; line-height: 1.55; }
+.barber-card-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14); color: #eee9dc; font-size: 0.66rem; font-weight: 850; letter-spacing: 0.1em; }
+.barber-card-link span { color: var(--gold); font-size: 1.1rem; transition: transform 150ms ease; }
+.barber-card-link:hover { color: var(--gold); }
+.barber-card-link:hover span { transform: translateX(4px); }
+
+.barber-carousel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 17px;
+}
+
+.barber-carousel-controls[hidden] { display: none; }
+.barber-carousel-arrow { width: 38px; height: 38px; border: 1px solid #d8d1c2; border-radius: 50%; color: #26241f; background: #fff; font-size: 1.35rem; cursor: pointer; }
+.barber-carousel-arrow:hover { border-color: var(--gold); color: #755e28; background: #fbf7ed; }
+.barber-carousel-dots { display: flex; align-items: center; gap: 8px; }
+.barber-carousel-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #d3cec2; cursor: pointer; transition: width 150ms ease, background 150ms ease; }
+.barber-carousel-dot.active { width: 22px; border-radius: 9px; background: var(--gold); }
+
+@media (max-width: 900px) {
+  .barber-grid.barber-track { grid-auto-columns: calc((100% - 22px) / 2); gap: 22px; }
+}
+
+@media (max-width: 600px) {
+  .barber-grid.barber-track { grid-auto-columns: 84%; gap: 12px; margin-right: -20px; padding-right: 20px; }
+  .barber-track .barber-card-body { min-height: 176px; padding: 16px; }
+  .barber-track .barber-card-image { aspect-ratio: 4 / 4.3; }
+  .barber-carousel-controls { margin-top: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barber-grid.barber-track { scroll-behavior: auto; }
+  .barber-track .barber-card-image img, .barber-card-link span, .barber-carousel-dot { transition: none; }
 }

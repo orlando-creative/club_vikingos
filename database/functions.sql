@@ -90,6 +90,34 @@ drop trigger if exists payments_set_updated_at on public.payments;
 create trigger payments_set_updated_at before update on public.payments
 for each row execute function public.set_updated_at();
 
+create sequence if not exists public.booking_code_seq
+  minvalue 0 maxvalue 9999 start with 0 cycle;
+
+create or replace function public.generate_booking_code()
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_code text;
+  v_attempt integer;
+begin
+  perform pg_advisory_xact_lock(4820412::bigint);
+
+  for v_attempt in 1..10000 loop
+    v_code := 'cv-' || lpad(nextval('public.booking_code_seq')::text, 4, '0');
+    if not exists (select 1 from public.bookings where code = v_code) then
+      return v_code;
+    end if;
+  end loop;
+
+  raise exception 'No quedan códigos de reserva de cuatro dígitos disponibles';
+end;
+$$;
+
+revoke all on function public.generate_booking_code() from public, anon, authenticated;
+
 create or replace function public.get_available_slots(
   p_service_id uuid,
   p_barber_id uuid,
@@ -282,7 +310,7 @@ begin
     where id = v_client_id;
   end if;
 
-  v_code := 'CV-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+  v_code := public.generate_booking_code();
 
   insert into public.bookings (
     code, client_id, barber_id, starts_at, ends_at, status,
@@ -329,6 +357,57 @@ $$;
 grant execute on function public.get_available_slots(uuid, uuid, date) to anon, authenticated;
 grant execute on function public.create_booking(uuid, uuid, timestamptz, text, text, text, payment_method, text)
   to anon, authenticated;
+
+create or replace function public.admin_delete_booking(p_booking_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_code text;
+  v_payments jsonb;
+begin
+  if not public.is_admin() then
+    raise exception 'Solo un administrador puede eliminar reservas' using errcode = '42501';
+  end if;
+
+  select coalesce(
+    jsonb_agg(jsonb_build_object(
+      'amount', amount,
+      'method', method,
+      'status', status,
+      'paid_at', paid_at
+    )),
+    '[]'::jsonb
+  )
+  into v_payments
+  from public.payments
+  where booking_id = p_booking_id;
+
+  delete from public.bookings
+  where id = p_booking_id
+  returning code into v_code;
+
+  if not found then
+    raise exception 'No se encontró la reserva' using errcode = 'P0002';
+  end if;
+
+  insert into public.activity_logs (actor_id, entity_type, entity_id, action, metadata)
+  values (
+    auth.uid(),
+    'booking',
+    p_booking_id,
+    'deleted',
+    jsonb_build_object('code', v_code, 'payments', v_payments)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.admin_delete_booking(uuid) from public, anon;
+grant execute on function public.admin_delete_booking(uuid) to authenticated;
 
 create or replace function public.lookup_guest_booking(
   p_code text,

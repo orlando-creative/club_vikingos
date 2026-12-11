@@ -63,8 +63,15 @@
     <section class="section" id="barberos" style="background:white">
       <div class="container">
         <div class="section-title"><span>EQUIPO</span><h2>Barberos profesionales</h2></div>
-        <div class="barber-grid" id="barber-grid">
-          <div class="empty-state">Cargando equipo...</div>
+        <div class="barber-carousel">
+          <div class="barber-grid barber-track" id="barber-grid" role="region" aria-label="Carrusel de barberos">
+            <div class="empty-state">Cargando equipo...</div>
+          </div>
+          <div class="barber-carousel-controls" id="barber-carousel-controls" hidden>
+            <button type="button" class="barber-carousel-arrow" data-carousel-direction="-1" aria-label="Barbero anterior">‹</button>
+            <div class="barber-carousel-dots" id="barber-carousel-dots" aria-label="Elegir barbero"></div>
+            <button type="button" class="barber-carousel-arrow" data-carousel-direction="1" aria-label="Barbero siguiente">›</button>
+          </div>
         </div>
       </div>
     </section>
@@ -187,11 +194,63 @@
       if (barbers.error) showToast(barbers.error.message, "error");
       barberGrid.innerHTML = barbers.data?.length ? barbers.data.map(barber => `
         <article class="card barber-card">
-          ${barber.photo_url
-            ? `<img src="${escapeHtml(barber.photo_url)}" alt="${escapeHtml(barber.full_name)}" width="640" height="420" loading="lazy" decoding="async">`
-            : '<div class="media-placeholder" aria-hidden="true">VIKINGOS</div>'}
-          <div class="barber-card-body"><h3>${escapeHtml(barber.full_name)}</h3><p>${escapeHtml(barber.specialty || "")}</p><p>${escapeHtml(barber.description || "")}</p></div>
+          <div class="barber-card-image">
+            ${barber.photo_url
+              ? `<img src="${escapeHtml(barber.photo_url)}" alt="${escapeHtml(barber.full_name)}" width="640" height="800" loading="lazy" decoding="async">`
+              : '<div class="media-placeholder" aria-hidden="true">VIKINGOS</div>'}
+          </div>
+          <div class="barber-card-body">
+            <span class="barber-card-kicker">${escapeHtml(barber.specialty || "BARBERO CLUB VIKINGOS")}</span>
+            <h3>${escapeHtml(barber.full_name)}</h3>
+            <p>${escapeHtml(barber.description || "Estilo, precisión y atención personalizada.")}</p>
+            <a href="reservas.html" class="barber-card-link">RESERVAR CITA <span aria-hidden="true">→</span></a>
+          </div>
         </article>`).join("") : `<div class="empty-state"><p>${barbers.error ? "No se pudieron cargar los barberos." : "No hay barberos publicados."}</p></div>`;
+      if (barbers.data?.length > 1) {
+        const carouselControls = document.querySelector("#barber-carousel-controls");
+        const dots = document.querySelector("#barber-carousel-dots");
+        const barberCards = [...barberGrid.querySelectorAll(".barber-card")];
+        let currentBarber = 0;
+        carouselControls.hidden = false;
+        dots.innerHTML = barberCards.map((_, index) =>
+          `<button type="button" class="barber-carousel-dot${index === 0 ? " active" : ""}" data-carousel-index="${index}" aria-label="Mostrar barbero ${index + 1}" aria-current="${index === 0 ? "true" : "false"}"></button>`
+        ).join("");
+
+        const setCurrentBarber = index => {
+          currentBarber = (index + barberCards.length) % barberCards.length;
+          dots.querySelectorAll(".barber-carousel-dot").forEach((dot, dotIndex) => {
+            dot.classList.toggle("active", dotIndex === currentBarber);
+            dot.setAttribute("aria-current", String(dotIndex === currentBarber));
+          });
+        };
+        const goToBarber = index => {
+          setCurrentBarber(index);
+          barberCards[currentBarber].scrollIntoView({
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+            block: "nearest",
+            inline: "start"
+          });
+        };
+        carouselControls.querySelectorAll("[data-carousel-direction]").forEach(button => {
+          button.addEventListener("click", () => goToBarber(currentBarber + Number(button.dataset.carouselDirection)));
+        });
+        dots.addEventListener("click", event => {
+          const button = event.target.closest("[data-carousel-index]");
+          if (button) goToBarber(Number(button.dataset.carouselIndex));
+        });
+
+        let scrollFrame = 0;
+        barberGrid.addEventListener("scroll", () => {
+          cancelAnimationFrame(scrollFrame);
+          scrollFrame = requestAnimationFrame(() => {
+            const nearest = barberCards.reduce((bestIndex, card, index) =>
+              Math.abs(card.offsetLeft - barberGrid.scrollLeft) < Math.abs(barberCards[bestIndex].offsetLeft - barberGrid.scrollLeft)
+                ? index
+                : bestIndex, 0);
+            if (nearest !== currentBarber) setCurrentBarber(nearest);
+          });
+        }, { passive: true });
+      }
 
       const galleryGrid = document.querySelector("#gallery-grid");
       if (settings.error) showToast(settings.error.message, "error");
